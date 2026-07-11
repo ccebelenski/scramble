@@ -8,3 +8,6 @@ roms/
 # Debug/audition output
 *.wav
 *.ppm
+
+# Downloaded reference material (screenshots, sprite sheets) — not ours to commit
+assets/reference/img/
