@@ -164,7 +164,9 @@ func TestDeathRespawnLivesSequence(t *testing.T) {
 
 func TestFireKeysPostSoundCommands(t *testing.T) {
 	sink := snd.NewStub(8)
-	g := New(Config{Terrain: openTerrain(), Ship: testSprite(8, 4), Sink: sink})
+	// Combat sprites present so the keys actually spawn a shot and post their
+	// command (M3: firing is gated on the sprite dims, never hardcoded).
+	g := New(combatCfg(openTerrain(), nil, sink))
 	g.Update([]term.Event{{Key: term.KeyLaser}})
 	g.Update([]term.Event{{Key: term.KeyBomb}})
 	got := sink.Recent()

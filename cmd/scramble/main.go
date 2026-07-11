@@ -29,12 +29,13 @@ const (
 
 func main() {
 	headless := flag.Int("headless", 0, "run N ticks of scripted input with no terminal, then dump a PPM + state summary")
-	script := flag.String("script", "", "headless input script: space-separated <key><ticks> tokens, key in U/D/L/R/Z/X/. (idle), e.g. \".30 R120 U40\"")
+	script := flag.String("script", "", "headless input script: space-separated <key><ticks> tokens, key in U/D/L/R/Z/X/. (idle), e.g. \".30 R120 Z10 X5\"")
 	out := flag.String("o", "scramble_headless.ppm", "headless PPM output path ('-' = stdout binary, summary then goes to stderr)")
+	stage := flag.String("stage", "", "path to a .stg stage file (default: committed assets/stages/section1.stg)")
 	flag.Parse()
 
 	if *headless > 0 {
-		os.Exit(runHeadless(*headless, *script, *out))
+		os.Exit(runHeadless(*headless, *script, *out, *stage))
 	}
 
 	t := term.New()
@@ -54,34 +55,98 @@ func main() {
 		os.Exit(exitCode)
 	}()
 
-	exitCode = run(t)
+	exitCode = run(t, *stage)
 }
 
-// loadShip loads the player ship sprite; its dimensions drive movement/collision so
-// a missing sprite is fatal (never hardcode sizes — a parallel agent owns the art).
-func loadShip() (*gfx.Sprite, error) {
+// loadArt loads the ship plus every M3 combat sprite/animation from
+// assets/sprites; dimensions drive movement/collision so a missing sprite is
+// fatal (never hardcode sizes — the art is committed).
+func loadArt() (*game.Config, error) {
 	dir := gfx.FindAssetDir("assets/sprites")
 	if dir == "" {
 		return nil, fmt.Errorf("could not locate assets/sprites")
 	}
-	return gfx.LoadSprite(dir+"/ship.spr", gfx.DefaultLegend)
-}
+	one := func(name string) (*gfx.Sprite, error) {
+		return gfx.LoadSprite(dir+"/"+name, gfx.DefaultLegend)
+	}
+	frames := func(name string) ([]*gfx.Sprite, error) {
+		return gfx.LoadFrames(dir, name, gfx.DefaultLegend)
+	}
 
-// newGame wires a Game with the generator terrain, the ship sprite, and a sink.
-func newGame(sink snd.Sink) (*game.Game, error) {
-	ship, err := loadShip()
+	ship, err := one("ship.spr")
 	if err != nil {
 		return nil, err
 	}
-	return game.New(game.Config{
-		Terrain: game.NewGenTerrain(0),
-		Ship:    ship,
-		Sink:    sink,
-	}), nil
+	rocket, err := one("rocket.spr")
+	if err != nil {
+		return nil, err
+	}
+	fuel, err := one("fuel.spr")
+	if err != nil {
+		return nil, err
+	}
+	laser, err := one("laser.spr")
+	if err != nil {
+		return nil, err
+	}
+	bomb, err := one("bomb.spr")
+	if err != nil {
+		return nil, err
+	}
+	rocketFly, err := frames("rocket_fly")
+	if err != nil {
+		return nil, err
+	}
+	explAir, err := frames("explode_air")
+	if err != nil {
+		return nil, err
+	}
+	explGround, err := frames("explode_ground")
+	if err != nil {
+		return nil, err
+	}
+	return &game.Config{
+		Ship:          ship,
+		Rocket:        rocket,
+		RocketFly:     rocketFly,
+		Fuel:          fuel,
+		Laser:         laser,
+		Bomb:          bomb,
+		ExplodeAir:    explAir,
+		ExplodeGround: explGround,
+	}, nil
+}
+
+// newGame wires a Game with the section-1 stage (terrain + spawns), the loaded
+// art, and a sink. stagePath "" loads the committed assets/stages/section1.stg;
+// if the stage can't be found it falls back to the M2 generator terrain.
+func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
+	cfg, err := loadArt()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Sink = sink
+
+	if stagePath == "" {
+		if d := gfx.FindAssetDir("assets/stages"); d != "" {
+			stagePath = d + "/section1.stg"
+		}
+	}
+	if stagePath != "" {
+		st, serr := game.LoadStage(stagePath)
+		if serr != nil {
+			return nil, fmt.Errorf("load stage %s: %w", stagePath, serr)
+		}
+		cfg.Terrain = st
+		cfg.Spawns = st.Spawns()
+	} else {
+		cfg.Terrain = game.NewGenTerrain(0)
+	}
+	return game.New(*cfg), nil
 }
 
 // run drives the interactive game loop and returns the process exit code.
-func run(t *term.Terminal) int {
+func run(t *term.Terminal, stagePath string) int {
 	reader := term.NewReader(t.In())
 	reader.Start()
 	defer reader.Stop()
@@ -89,7 +154,7 @@ func run(t *term.Terminal) int {
 	sink := snd.NewStub(soundRingLen)
 	defer sink.Close()
 
-	g, err := newGame(sink)
+	g, err := newGame(sink, stagePath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "scramble:", err)
 		return 1
@@ -209,7 +274,7 @@ func (l *loop) drawOverlay() {
 	if l.paused {
 		pauseTag = " PAUSED"
 	}
-	gfx.DrawText(f, 4, y, fmt.Sprintf("M2 FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
+	gfx.DrawText(f, 4, y, fmt.Sprintf("M3 FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
 	y += gfx.FontH + 2
 	gfx.DrawText(f, 4, y, "WASD/ARROWS MOVE  Z X FIRE  P PAUSE  TAB DEBUG  Q QUIT", gfx.Cyan)
 
@@ -238,9 +303,9 @@ func formatRing(cmds []snd.Command) string {
 
 // runHeadless simulates n ticks of scripted input with no terminal, then writes the
 // final frame PPM and a state summary (DESIGN.md §8/§9 spot-check path).
-func runHeadless(n int, script, out string) int {
+func runHeadless(n int, script, out, stagePath string) int {
 	sink := snd.NewStub(soundRingLen)
-	g, err := newGame(sink)
+	g, err := newGame(sink, stagePath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "scramble -headless:", err)
 		return 1

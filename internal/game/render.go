@@ -23,8 +23,84 @@ func (g *Game) Draw(f *gfx.Frame) {
 	f.Fill(skyColor)
 	g.drawStars(f)
 	g.drawTerrain(f)
+	g.drawFuels(f)
+	g.drawRockets(f)
+	g.drawBombs(f)
+	g.drawLasers(f)
 	g.drawShip(f)
+	g.drawExplosions(f) // bursts on top so kills read clearly
 	g.drawHUD(f)
+}
+
+// drawFuels blits each live fuel tank at its scrolled screen position.
+func (g *Game) drawFuels(f *gfx.Frame) {
+	if g.sprFuel == nil {
+		return
+	}
+	for i := range g.fuels {
+		fl := &g.fuels[i]
+		if fl.alive {
+			gfx.Blit(f, g.sprFuel, fl.worldX-g.cameraX, fl.y)
+		}
+	}
+}
+
+// drawRockets blits each live rocket: the idle sprite on the ground, or an
+// animated launching frame once it has fired.
+func (g *Game) drawRockets(f *gfx.Frame) {
+	for i := range g.rockets {
+		r := &g.rockets[i]
+		if !r.alive {
+			continue
+		}
+		spr := g.sprRocket
+		if r.launched && len(g.sprRocketFly) > 0 {
+			spr = g.sprRocketFly[int(g.tick/rocketAnimDiv)%len(g.sprRocketFly)]
+		}
+		if spr != nil {
+			gfx.Blit(f, spr, r.worldX-g.cameraX, fxPx(r.y))
+		}
+	}
+}
+
+// drawBombs blits each live bomb along its arc.
+func (g *Game) drawBombs(f *gfx.Frame) {
+	if g.sprBomb == nil {
+		return
+	}
+	for i := range g.bombs {
+		b := &g.bombs[i]
+		if b.alive {
+			gfx.Blit(f, g.sprBomb, fxPx(b.x), fxPx(b.y))
+		}
+	}
+}
+
+// drawLasers blits each live laser streak.
+func (g *Game) drawLasers(f *gfx.Frame) {
+	if g.sprLaser == nil {
+		return
+	}
+	for i := range g.lasers {
+		l := &g.lasers[i]
+		if l.alive {
+			gfx.Blit(f, g.sprLaser, l.x, l.y)
+		}
+	}
+}
+
+// drawExplosions blits the current animation frame of each active burst.
+func (g *Game) drawExplosions(f *gfx.Frame) {
+	for i := range g.explosions {
+		e := &g.explosions[i]
+		frames := g.sprExplAir
+		if e.ground {
+			frames = g.sprExplGround
+		}
+		if e.frame < len(frames) {
+			gfx.Blit(f, frames[e.frame], e.x, e.y)
+		}
+	}
 }
 
 // drawStars scatters a deterministic starfield that parallax-scrolls slowly with
@@ -101,10 +177,12 @@ func (g *Game) drawHUD(f *gfx.Frame) {
 // and recent sound activity — used by cmd/scramble's toggleable overlay and the
 // headless summary (DESIGN.md §8: overlay shows hold-state + recent sound cmds).
 func (g *Game) DebugLines() []string {
+	nl, nb, nr, nf, ne := g.Counts()
 	return []string{
 		fmt.Sprintf("TICK %d STATE %s", g.tick, g.state),
 		fmt.Sprintf("SHIP %d,%d WX %d CAM %d", fxPx(g.shipX), fxPx(g.shipY), g.ShipWorldX(), g.cameraX),
-		fmt.Sprintf("HOLD %s LIVES %d SCORE %d", g.hold.String(), g.lives, g.score),
+		fmt.Sprintf("HOLD %s LIVES %d SCORE %d KILLS %d", g.hold.String(), g.lives, g.score, g.kills),
+		fmt.Sprintf("LZR %d BMB %d RKT %d FUEL %d EXP %d", nl, nb, nr, nf, ne),
 	}
 }
 
@@ -112,8 +190,11 @@ func (g *Game) DebugLines() []string {
 // the headless spot-check tool (DESIGN.md §8: state summary to stdout).
 func (g *Game) StateSummary() string {
 	px, py := g.ShipPx()
+	nl, nb, nr, nf, ne := g.Counts()
 	return fmt.Sprintf(
-		"tick=%d state=%s lives=%d score=%d camera_x=%d ship_px=%d,%d ship_world_x=%d held=%s",
-		g.tick, g.state, g.lives, g.score, g.cameraX, px, py, g.ShipWorldX(), g.hold.String(),
+		"tick=%d state=%s lives=%d score=%d kills=%d camera_x=%d ship_px=%d,%d ship_world_x=%d held=%s "+
+			"lasers=%d bombs=%d rockets=%d fuels=%d explosions=%d",
+		g.tick, g.state, g.lives, g.score, g.kills, g.cameraX, px, py, g.ShipWorldX(), g.hold.String(),
+		nl, nb, nr, nf, ne,
 	)
 }

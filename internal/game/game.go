@@ -98,9 +98,25 @@ func (s State) String() string {
 // Config injects the collaborators a Game needs. Ship dimensions are taken from
 // the loaded sprite (never hardcoded — a parallel agent is replacing the art).
 type Config struct {
-	Terrain Terrain     // height map (generator now; .stg loader in M3)
+	Terrain Terrain     // height map (generator or *Stage from the .stg loader, M3)
 	Ship    *gfx.Sprite // ship sprite: source of ship W/H and the drawn pixels
 	Sink    snd.Sink    // sound-command sink (stub during the game thread)
+
+	// Spawns is the stage's spawn list (Stage.Spawns()); nil for the bare
+	// generator terrain. Positions are world columns; entities are instantiated as
+	// the camera reaches them (combat.go).
+	Spawns []Spawn
+
+	// Combat art (M3). Dimensions of every entity/projectile are taken from these
+	// sprites — never hardcoded. A nil sprite disables that object cleanly (tests
+	// that don't exercise combat leave them nil).
+	Rocket        *gfx.Sprite
+	RocketFly     []*gfx.Sprite
+	Fuel          *gfx.Sprite
+	Laser         *gfx.Sprite
+	Bomb          *gfx.Sprite
+	ExplodeAir    []*gfx.Sprite
+	ExplodeGround []*gfx.Sprite
 
 	// Optional hold-timeout overrides in ticks (0 => derive from term.HoldInitial /
 	// term.HoldRepeat at TickHz). Tests set these to small values.
@@ -130,11 +146,31 @@ type Game struct {
 	shipX fx
 	shipY fx
 
-	state      State
-	stateTimer int
-	lives      int
-	score      int
-	scoreSub   int // survival-bonus accumulator (NOTES.md §5: +10/sec)
+	state            State
+	stateTimer       int
+	lives            int
+	score            int
+	scoreSub         int  // survival-bonus accumulator (NOTES.md §5: +10/sec)
+	extraLifeAwarded bool // one-shot bonus life at 10,000 (NOTES.md §5)
+
+	// Combat state (M3): stage spawns + the live entities/projectiles they become.
+	spawns     []Spawn
+	nextSpawn  int
+	rockets    []rocket
+	fuels      []fuel
+	lasers     []laser
+	bombs      []bomb
+	explosions []explosion
+	kills      int // destroyed targets this game (debug/summary)
+
+	// Combat art (dims + pixels). See Config.
+	sprRocket     *gfx.Sprite
+	sprRocketFly  []*gfx.Sprite
+	sprFuel       *gfx.Sprite
+	sprLaser      *gfx.Sprite
+	sprBomb       *gfx.Sprite
+	sprExplAir    []*gfx.Sprite
+	sprExplGround []*gfx.Sprite
 }
 
 // New builds a Game at a fresh checkpoint (StatePlaying, StartLives). Panics if the
@@ -162,6 +198,15 @@ func New(cfg Config) *Game {
 		shipH:   cfg.Ship.H,
 		sink:    sink,
 		hold:    NewHoldMachine(initial, repeat),
+
+		spawns:        cfg.Spawns,
+		sprRocket:     cfg.Rocket,
+		sprRocketFly:  cfg.RocketFly,
+		sprFuel:       cfg.Fuel,
+		sprLaser:      cfg.Laser,
+		sprBomb:       cfg.Bomb,
+		sprExplAir:    cfg.ExplodeAir,
+		sprExplGround: cfg.ExplodeGround,
 	}
 	g.reset()
 	return g
@@ -172,6 +217,8 @@ func (g *Game) reset() {
 	g.lives = StartLives
 	g.score = 0
 	g.scoreSub = 0
+	g.extraLifeAwarded = false
+	g.kills = 0
 	g.spawnAtCheckpoint()
 }
 
@@ -186,6 +233,7 @@ func (g *Game) spawnAtCheckpoint() {
 	g.state = StatePlaying
 	g.stateTimer = 0
 	g.hold.Reset()
+	g.clearCombat()
 	g.clampShip()
 }
 
@@ -206,11 +254,13 @@ func (g *Game) Update(events []term.Event) {
 		case term.KeyRight:
 			g.hold.Press(DirRight, g.tick)
 		case term.KeyLaser:
-			// Wired now, fires in M3: post the placeholder command so the trigger is
-			// observable in the stub overlay (DESIGN.md §8).
-			g.sink.Post(snd.CmdLaser)
+			if g.state == StatePlaying {
+				g.fireLaser() // spawns the shot (cap 4) and posts CmdLaser on fire
+			}
 		case term.KeyBomb:
-			g.sink.Post(snd.CmdBomb)
+			if g.state == StatePlaying {
+				g.dropBomb() // spawns the arc (cap 2) and posts CmdBomb on drop
+			}
 		}
 	}
 	g.hold.Tick(g.tick)
@@ -255,14 +305,19 @@ func (g *Game) updatePlaying() {
 		g.cameraX++
 	}
 
-	// Survival bonus: +10 points per second (NOTES.md §5). Placeholder scoring.
+	// Scroll the world under any projectiles/entities, then run combat (spawns,
+	// rockets, lasers, bombs, explosions, kills, scoring).
+	g.updateCombat()
+
+	// Survival bonus: +10 points per second (NOTES.md §5), routed through addScore
+	// so it can trip the extra-life award.
 	g.scoreSub++
 	if g.scoreSub >= TickHz {
 		g.scoreSub = 0
-		g.score += 10
+		g.addScore(10)
 	}
 
-	if g.terrainCollision() {
+	if g.terrainCollision() || g.shipHitRocket() {
 		g.die()
 	}
 }
@@ -316,6 +371,8 @@ func (g *Game) terrainCollision() bool {
 // the brief death freeze (DESIGN.md §8).
 func (g *Game) die() {
 	g.lives--
+	px, py := g.ShipPx()
+	g.spawnExplosion(px, py, false) // air burst at the ship
 	g.sink.Post(snd.CmdShipDeath)
 	g.state = StateDying
 	g.stateTimer = RespawnPauseTicks
@@ -353,3 +410,12 @@ func (g *Game) Score() int         { return g.score }
 func (g *Game) State() State       { return g.state }
 func (g *Game) Held(d Dir) bool    { return g.hold.Held(d) }
 func (g *Game) HeldString() string { return g.hold.String() }
+
+// Kills is the number of targets destroyed this game.
+func (g *Game) Kills() int { return g.kills }
+
+// Counts reports the live projectile/entity counts (for the debug overlay and
+// headless summaries).
+func (g *Game) Counts() (lasers, bombs, rockets, fuels, explosions int) {
+	return len(g.lasers), len(g.bombs), len(g.rockets), len(g.fuels), len(g.explosions)
+}
