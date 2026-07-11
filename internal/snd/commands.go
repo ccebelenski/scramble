@@ -25,4 +25,8 @@ const (
 	CmdAlarmStop  Command = 0x0D // low-fuel alarm ENDS (refill above threshold, or death) (M4)
 	CmdShipDeath  Command = 0x10 // ship explosion on death/collision (M2)
 	CmdRespawn    Command = 0x11 // ship respawn at checkpoint (M2)
+	CmdGameStart  Command = 0x12 // a new game begins from the attract screen (M5). The
+	//                              one sanctioned new command (DESIGN.md §8 M5 item 5):
+	//                              the arcade plays a start cue here; the sound thread
+	//                              maps it to that captured script (or silence if none).
 )

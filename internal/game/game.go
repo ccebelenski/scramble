@@ -196,6 +196,7 @@ type Game struct {
 	score            int
 	scoreSub         int  // survival-bonus accumulator (NOTES.md §5: +10/sec)
 	extraLifeAwarded bool // one-shot bonus life at 10,000 (NOTES.md §5)
+	highScore        int  // top score shown in the HUD; set by the app (M5)
 
 	// Mission / section flow (M4). mission is nil for a single stage.
 	mission     *Mission
@@ -656,3 +657,11 @@ func (g *Game) NumSections() int {
 // Loop is the mission loop count (0 on the first run; rises each time the Base is
 // destroyed and the game loops with faster fuel drain + enemies).
 func (g *Game) Loop() int { return g.loop }
+
+// SetHighScore sets the high score displayed in the HUD (M5). The app feeds the
+// persisted top score in and keeps it live as the current score beats it. It does
+// not affect the simulation.
+func (g *Game) SetHighScore(v int) { g.highScore = v }
+
+// HighScore is the high score currently shown in the HUD.
+func (g *Game) HighScore() int { return g.highScore }

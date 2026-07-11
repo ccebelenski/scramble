@@ -16,8 +16,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/ccebelenski/scramble/internal/app"
+	"github.com/ccebelenski/scramble/internal/attract"
 	"github.com/ccebelenski/scramble/internal/game"
 	"github.com/ccebelenski/scramble/internal/gfx"
+	"github.com/ccebelenski/scramble/internal/hs"
 	"github.com/ccebelenski/scramble/internal/snd"
 	"github.com/ccebelenski/scramble/internal/term"
 )
@@ -173,7 +176,10 @@ func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
 	return game.New(*cfg), nil
 }
 
-// run drives the interactive game loop and returns the process exit code.
+// run drives the interactive loop — attract screen, gameplay, pause, game over,
+// high-score persistence — and returns the process exit code (DESIGN.md §8 M5).
+// The attract/play/game-over state machine lives in internal/app; this function
+// owns the terminal, the 60 Hz ticker, input draining, and the renderer.
 func run(t *term.Terminal, stagePath string) int {
 	reader := term.NewReader(t.In())
 	reader.Start()
@@ -182,26 +188,50 @@ func run(t *term.Terminal, stagePath string) int {
 	sink := snd.NewStub(soundRingLen)
 	defer sink.Close()
 
-	g, err := newGame(sink, stagePath)
+	// Load art once (sprite dimensions are load-bearing) and validate that a game
+	// can be built before entering the loop.
+	cfg, err := loadArt()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "scramble:", err)
 		return 1
 	}
+	cfg.Sink = sink
+	if _, gerr := newGame(sink, stagePath); gerr != nil {
+		fmt.Fprintln(os.Stderr, "scramble:", gerr)
+		return 1
+	}
+
+	// Enemy icons for the score-table attract screen.
+	art := attract.Art{Rocket: cfg.Rocket, UFO: cfg.UFO, Fuel: cfg.Fuel, Base: cfg.Base}
+	if len(cfg.RocketFly) > 0 {
+		art.RocketFly = cfg.RocketFly[0]
+	}
+
+	hsPath := hs.DefaultPath()
+	startHigh := hs.Load(hsPath)
+
+	a := app.New(app.Config{
+		NewGame:   func() app.Session { g, _ := newGame(sink, stagePath); return g },
+		Art:       art,
+		HighScore: startHigh,
+		Sink:      sink,
+		SaveHigh:  func(v int) { _ = hs.Save(hsPath, v) },
+	})
 
 	st := &loop{
 		out:      t.Out(),
 		sink:     sink,
-		game:     g,
+		app:      a,
 		renderer: term.NewRenderer(),
 		work:     gfx.NewFrame(),
 		lastTick: time.Now(),
-		debug:    true,
+		debug:    false,
 	}
 
 	ticker := time.NewTicker(time.Second / tickHz)
 	defer ticker.Stop()
 
-	// One reusable per-tick event buffer (movement/fire events handed to the sim).
+	// One reusable per-tick event buffer (movement/fire/pause events for the app).
 	events := make([]term.Event, 0, 32)
 
 	for {
@@ -216,9 +246,6 @@ func run(t *term.Terminal, stagePath string) int {
 					switch ev.Key {
 					case term.KeyQuit:
 						quit = true
-					case term.KeyPause:
-						st.paused = !st.paused
-						st.renderer.Invalidate()
 					case term.KeyToggleDebug:
 						st.debug = !st.debug
 						st.renderer.Invalidate()
@@ -230,10 +257,14 @@ func run(t *term.Terminal, stagePath string) int {
 				}
 			}
 			if quit {
+				if a.High() > startHigh {
+					_ = hs.Save(hsPath, a.High())
+				}
 				return 0
 			}
-			if !st.paused {
-				g.Update(events)
+			a.Update(events)
+			if a.TakeRedraw() {
+				st.renderer.Invalidate()
 			}
 			st.frame(t)
 
@@ -243,15 +274,14 @@ func run(t *term.Terminal, stagePath string) int {
 	}
 }
 
-// loop holds interactive-mode presentation state (the sim itself is in *game.Game).
+// loop holds interactive-mode presentation state (the state machine is in *app.App).
 type loop struct {
 	out      *os.File
 	sink     *snd.Stub
-	game     *game.Game
+	app      *app.App
 	renderer *term.Renderer
 	work     *gfx.Frame
 
-	paused   bool
 	debug    bool
 	tooSmall bool
 	lastTick time.Time
@@ -259,7 +289,8 @@ type loop struct {
 	frameNs  int64
 }
 
-// frame renders one frame: the game playfield plus the optional debug overlay.
+// frame renders one frame: the current app screen plus the optional debug overlay
+// (only during play).
 func (l *loop) frame(t *term.Terminal) {
 	start := time.Now()
 	dt := start.Sub(l.lastTick)
@@ -284,8 +315,8 @@ func (l *loop) frame(t *term.Terminal) {
 		l.renderer.Invalidate()
 	}
 
-	l.game.Draw(l.work)
-	if l.debug {
+	l.app.Draw(l.work)
+	if l.debug && l.app.Mode() == app.ModePlaying {
 		l.drawOverlay()
 	}
 	_, _ = l.renderer.RenderTo(l.out, l.work)
@@ -299,14 +330,14 @@ func (l *loop) drawOverlay() {
 	f := l.work
 	y := 20
 	pauseTag := ""
-	if l.paused {
+	if l.app.Paused() {
 		pauseTag = " PAUSED"
 	}
-	gfx.DrawText(f, 4, y, fmt.Sprintf("M4 FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
+	gfx.DrawText(f, 4, y, fmt.Sprintf("FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
 	y += gfx.FontH + 2
 	gfx.DrawText(f, 4, y, "WASD/ARROWS MOVE  Z X FIRE  P PAUSE  TAB DEBUG  Q QUIT", gfx.Cyan)
 
-	for _, ln := range l.game.DebugLines() {
+	for _, ln := range l.app.DebugLines() {
 		y += gfx.FontH + 2
 		gfx.DrawText(f, 4, y, ln, gfx.LavenderWhite)
 	}

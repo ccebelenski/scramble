@@ -209,7 +209,7 @@ func (g *Game) drawHUD(f *gfx.Frame) {
 	gfx.DrawText(f, 4, 2, "1UP", gfx.Cyan)
 	gfx.DrawText(f, 80, 2, "HIGH SCORE", gfx.Cyan)
 	gfx.DrawText(f, 4, 9, fmt.Sprintf("%06d", g.score), gfx.Yellow)
-	gfx.DrawText(f, 96, 9, "020000", gfx.Yellow)
+	gfx.DrawText(f, 96, 9, fmt.Sprintf("%06d", g.highScore), gfx.Yellow)
 
 	// Lives counter, top-right.
 	gfx.DrawText(f, gfx.PlayW-56, 2, fmt.Sprintf("LIVES %d", g.lives), gfx.LavenderWhite)
