@@ -12,8 +12,10 @@ footage for gameplay facts).
   vetted MIT/BSD Z80 core (harness only). Nothing else without asking.
 - Game logic is integer-only and deterministic; floats only in `internal/ay`.
 - Zero allocations in the render hot path (`testing.AllocsPerRun` guards this).
-- Every milestone (M0–M8 in DESIGN.md §8) ends runnable with tests green. Work in
-  milestone order; commit per milestone at minimum.
+- Every milestone (DESIGN.md §8) ends runnable with tests green. Work in order:
+  game thread M0–M5 first (this box, silent game, sound commands to the stub
+  sink), sound thread S1–S3 last (workstation with audio + ROMs). Commit per
+  milestone at minimum.
 - The terminal must be restored on every exit path — panic, signal, or normal.
   This is non-negotiable and tested from M0 onward.
 - **Never commit `roms/`** (git-ignored). Clean-room rules in DESIGN.md §10 are

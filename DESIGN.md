@@ -99,7 +99,9 @@ Three goroutines plus the audio callback:
 - **Sound:** game posts opaque command bytes (same abstraction as the arcade's main
   CPU → sound-board latch). The driver interprets commands into scheduled AY register
   writes; the synth renders samples in the audio callback. Game loop never blocks on
-  audio (buffered channel, drop-oldest on overflow).
+  audio (buffered channel, drop-oldest on overflow). During the game build thread
+  (§8) the driver is a **stub sink** behind the same interface — commands are wired
+  from day one, synthesis arrives in the sound thread.
 
 Shutdown: any path out of `main` (including panics — top-level `recover`) and
 SIGINT/SIGTERM must restore the terminal (§4.4). This is M0's acceptance test.
@@ -124,7 +126,7 @@ SIGINT/SIGTERM must restore the terminal (§4.4). This is M0's acceptance test.
   Reality check for the owner's setup: at a 5×10 px cell that's 1120×1280 screen px
   — comfortable on 1440p; on 1080p it needs a ~4×8 px font. This was accepted at
   design time. If it proves painful in practice, an integer 2:1 downscale is the
-  sanctioned escape hatch — **M8, optional, not before**.
+  sanctioned escape hatch — **M5, optional, not before**.
 
 ### 4.2 Framebuffer and palette
 
@@ -184,7 +186,7 @@ release events**. All control feel is designed around that:
   - after the *first* event of a press: `HoldInitial` (default **550 ms**)
   - after any *subsequent* repeat event: `HoldRepeat` (default **150 ms**)
   Both are constants in one place; **tuning these by feel is an explicit milestone
-  task (M4)**, and the README should mention `xset r rate 200 40` as an optional
+  task (M2)**, and the README should mention `xset r rate 200 40` as an optional
   responsiveness tweak. This is the feel-critical part of the whole game.
 - **Fire buttons:** discrete per event — no hold semantics needed.
   Laser: `z`. Bomb: `x`. **[IMPL]** keymap as a single table; no config file in v1.
@@ -240,7 +242,7 @@ base 800; mystery bonus per section complete. Extra life at 10,000. Lives: 3.
 
 **Collision:** ship/entities vs terrain = per-column height-map test (cheap, exact
 for this art style); entity vs entity = AABB on sprite rectangles, then optional
-pixel-mask confirm for the ship only **[IMPL]** (feel-fairness; decide in M5).
+pixel-mask confirm for the ship only **[IMPL]** (feel-fairness; decide in M3).
 
 ### 6.3 Sprite format (`assets/sprites/*.spr`)
 
@@ -358,7 +360,7 @@ A headless simulation of the sound board, runs on this (GUI-less) box:
   timestamps.
 - **Channel-collision policy:** the original driver multiplexed effects across the
   6 channels with fixed assignments; concurrent captured scripts *should* therefore
-  coexist exactly as the arcade did. **Verify during M7** by inspecting captured
+  coexist exactly as the arcade did. **Verify during S3** by inspecting captured
   logs' channel usage. If collisions appear, adopt priority rules matching observed
   arcade behavior (later-command-wins per channel is the fallback **[IMPL]**).
 - Continuous sounds (engine drone, low-fuel alarm) are commands too — determine
@@ -370,37 +372,65 @@ A headless simulation of the sound board, runs on this (GUI-less) box:
 
 ---
 
-## 8. Milestones
+## 8. Milestones — two build threads
 
-Each milestone ends with something runnable and its tests green. Do them in order;
-audio is deliberately early (it's the project's stated pillar #1) but M3 depends on
-ROM images being present — if they aren't yet, continue to M4 and return.
+Development is split into two sequential threads (owner's call, 2026-07-11): the
+**game thread** runs first on the dev VM (headless, no audio hardware); the
+**sound thread** runs last, likely on the owner's workstation (audio device +
+ROMs available there). The repo moves via git; nothing else changes.
+
+**The contract that makes this safe:** from M0 onward, the game posts sound
+command bytes through the `internal/snd` driver *interface* to a **stub sink**
+(no-op, with an optional debug-overlay mode that displays recent command bytes).
+Every trigger point — bomb drop, laser, explosion, fuel pickup, engine state
+changes, low-fuel alarm on/off — is wired and testable during game development.
+The sound thread later swaps the stub for the real driver behind the identical
+interface; game code does not change in the sound thread, only `internal/snd`
+and `internal/ay` grow.
+
+Each milestone ends with something runnable and its tests green. In order:
+
+### Game thread (this box)
 
 - **M0 — Terminal plumbing.** Raw mode, alt screen, teardown-on-everything
   (panic/SIGINT/normal). Size check + resize prompt. Input decoder with event log
-  demo. 60 Hz tick with FPS/frametime overlay.
+  demo. 60 Hz tick with FPS/frametime overlay. Sound command interface + stub sink.
 - **M1 — Renderer.** Framebuffer, palette, sprite loader, diff renderer with SGR
   batching + sync-output guards. Deliverable: static mock Scramble frame (hand-made
   test sprites) rendered flicker-free; golden-frame test (headless render → hash);
   benchmark harness printing bytes/frame + µs/frame for full-change vs sparse frames.
-- **M2 — AY core + ayplay.** Ported/implemented dual-AY synth with unit tests;
-  `ayplay` plays hand-written synthetic `.ayl` scripts (a scale, an envelope sweep,
-  a noise burst) through oto. Audible checkpoint: a clean chip-tune beep suite.
-- **M3 — Capture harness.** `soundlog` boots the real sound ROM, timer behavior
-  verified (music tempo sanity via ayplay), full command sweep captured, effects
-  named and committed. *Requires `roms/`.*
-- **M4 — Ship.** Ship sprite on scrolling test terrain; movement with the two-phase
+- **M2 — Ship.** Ship sprite on scrolling test terrain; movement with the two-phase
   hold timeouts; **tune feel** (this task is real work, budget it); collision with
   terrain; death/respawn loop.
-- **M5 — Combat.** Stage-file loader; section 1 authored; lasers, bombs, rockets
+- **M3 — Combat.** Stage-file loader; section 1 authored; lasers, bombs, rockets
   (ground + launching), fuel tanks, explosions; scoring + HUD (score, fuel, lives).
-- **M6 — Full game.** All six sections authored; UFOs, meteors, base; fuel drain +
+  Sound commands posted for every event (visible in stub debug overlay).
+- **M4 — Full game.** All six sections authored; UFOs, meteors, base; fuel drain +
   refill; checkpoints; mission loop with difficulty ramp; game over → restart.
-- **M7 — Sound integration.** Driver wired to game events with captured scripts;
-  channel-collision verification; engine drone + alarm behavior matched to capture.
-- **M8 — Polish.** Title/attract screen, high-score persistence (~/.scramble_hs),
+- **M5 — Polish.** Title/attract screen, high-score persistence (~/.scramble_hs),
   pause overlay, README gameplay docs. Optional (only if wanted): integer 2:1
-  downscale mode; 256-color fallback palette.
+  downscale mode; 256-color fallback palette. **Game thread exit criterion: the
+  complete game is playable silently, with every sound trigger observable in the
+  stub overlay.**
+
+### Sound thread (workstation; the acknowledged can of worms)
+
+Not all of it actually needs audio hardware — S1's unit tests and all of S2 are
+headless (the capture harness only *records* register writes). Only auditioning
+(`ayplay` by ear) and final integration need speakers. If dev-VM time is spare,
+S1/S2 code can be written early without violating this ordering; by-ear
+verification still gates on the workstation.
+
+- **S1 — AY core + ayplay.** Ported/implemented dual-AY synth with unit tests
+  (headless); `ayplay` plays hand-written synthetic `.ayl` scripts (a scale, an
+  envelope sweep, a noise burst) through oto. Audible checkpoint: a clean
+  chip-tune beep suite.
+- **S2 — Capture harness.** `soundlog` boots the real sound ROM, timer behavior
+  verified (music tempo sanity via ayplay), full command sweep captured, effects
+  named and committed. *Requires `roms/`.*
+- **S3 — Integration.** Real driver replaces the stub behind the same interface;
+  command bytes mapped to captured scripts; channel-collision verification;
+  engine drone + alarm behavior matched to capture; A/B against longplay audio.
 
 ---
 
@@ -437,12 +467,14 @@ ROM images being present — if they aren't yet, continue to M4 and return.
 ## 11. Risks (ranked)
 
 1. **Input feel** — autorepeat-bridging is inherently a compromise; mitigations:
-   tunable two-phase timeouts (M4), `xset r rate` guidance, evdev as a future door.
+   tunable two-phase timeouts (M2), `xset r rate` guidance, evdev as a future door.
 2. **Native-res screen budget** — 224×128 cells needs a ~4×8 px font on 1080p;
-   accepted at design time; 2:1 downscale is the pre-approved fallback (M8).
+   accepted at design time; 2:1 downscale is the pre-approved fallback (M5).
 3. **Harness timer fidelity** — wrong timer behavior silently wrecks all captured
-   tempo; mitigated by early audible verification (M3 gate) against longplay audio.
-4. **Channel-collision policy** — unknown until real logs exist; M7 task with a
+   tempo; mitigated by audible verification (S2 gate) against longplay audio.
+   Deferred to the sound thread by design — acknowledged as the project's
+   troublesome tail, isolated so it can't block the game.
+4. **Channel-collision policy** — unknown until real logs exist; S3 task with a
    defined fallback.
 5. **Z80 core dependency quality** — vet via its test suite before committing to it;
    both candidates are small enough to patch if needed.
