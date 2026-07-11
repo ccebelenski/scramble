@@ -1,0 +1,10 @@
+# User-supplied ROM images — never committed (see DESIGN.md §10)
+roms/
+
+# Build artifacts
+/bin/
+*.test
+
+# Debug/audition output
+*.wav
+*.ppm
