@@ -62,8 +62,33 @@ const (
 	// fresh 3-life game (deterministic so headless runs and tests are exact).
 	GameOverTicks = 180
 
+	// MissionCompleteTicks: how long the "MISSION COMPLETE" banner shows after the
+	// Main Base is destroyed, before the game loops back to section 1 at the next
+	// difficulty (NOTES.md §4). [IMPL] 180 ticks = 3 s.
+	MissionCompleteTicks = 180
+
 	// StartLives is the initial life count (NOTES.md §5: 3 rockets).
 	StartLives = 3
+
+	// --- Fuel (NOTES.md §4/§6/§9.7; DESIGN.md §6.2) ------------------------
+	// Fuel is an integer gauge that drains every playing tick and is topped up by
+	// bombing fuel tanks. Numbers are undocumented in any source (NOTES.md §9.7),
+	// so these are [IMPL], tuned to the qualitative facts: a full gauge lasts about
+	// one area of normal flight and a tank refills a good fraction of it.
+	FuelMax = 8000 // full gauge; at FuelDrainBase this is ~2666 ticks (~44 s of flight)
+	// FuelDrainBase: units drained per playing tick at loop 0.
+	FuelDrainBase = 3
+	// FuelDrainRampPerLoop: extra drain per tick added each mission loop (faster
+	// consumption each loop, NOTES.md §4).
+	FuelDrainRampPerLoop = 1
+	// FuelRefill: units restored by bombing one fuel tank (~30% of a full gauge).
+	FuelRefill = 2400
+	// FuelLowThreshold: at/below this the low-fuel alarm sounds (~20% of full).
+	FuelLowThreshold = 1600
+	// FuelFallAccel: downward acceleration (8.8 px/tick²) of the uncontrollable
+	// ship once the tank runs dry — it falls into the terrain and dies (NOTES.md §4:
+	// "running dry -> loss of control -> death").
+	FuelFallAccel fx = 16
 
 	// Ship spawn position (screen pixels) at a checkpoint. Left third, vertically
 	// centered-ish. Checkpoint camera x is 0 = start of the test terrain (DESIGN.md
@@ -76,9 +101,10 @@ const (
 type State int
 
 const (
-	StatePlaying  State = iota // ship is under player control, world scrolling
-	StateDying                 // fatal collision: frozen for RespawnPauseTicks
-	StateGameOver              // out of lives: lingers, then auto-resets
+	StatePlaying         State = iota // ship is under player control, world scrolling
+	StateDying                        // fatal collision: frozen for RespawnPauseTicks
+	StateGameOver                     // out of lives: lingers, then auto-resets
+	StateMissionComplete              // base destroyed: banner, then loop to section 1
 )
 
 // String renders a State for overlays/summaries.
@@ -90,6 +116,8 @@ func (s State) String() string {
 		return "DYING"
 	case StateGameOver:
 		return "GAMEOVER"
+	case StateMissionComplete:
+		return "MISSIONDONE"
 	default:
 		return "?"
 	}
@@ -107,6 +135,14 @@ type Config struct {
 	// the camera reaches them (combat.go).
 	Spawns []Spawn
 
+	// Mission, when non-nil, makes this the full six-section run: checkpoints are
+	// per-section (death respawns at the current section start), the HUD shows the
+	// section indicator, and destroying the Base loops to section 1 at higher
+	// difficulty (M4, DESIGN.md §6.1). Terrain/Spawns must be the mission's
+	// (cfg.Terrain = mission.Terrain(); cfg.Spawns = mission.Spawns()). Without a
+	// Mission the game is a single stage checkpointed at world x=0 (M2/M3 behaviour).
+	Mission *Mission
+
 	// Combat art (M3). Dimensions of every entity/projectile are taken from these
 	// sprites — never hardcoded. A nil sprite disables that object cleanly (tests
 	// that don't exercise combat leave them nil).
@@ -117,6 +153,14 @@ type Config struct {
 	Bomb          *gfx.Sprite
 	ExplodeAir    []*gfx.Sprite
 	ExplodeGround []*gfx.Sprite
+
+	// M4 art: the weaving UFO and its spinning-star burst, the fireball spin
+	// frames, and the Main Base target. A nil sprite disables that entity cleanly
+	// (its spawns are skipped), as with the M3 combat art.
+	UFO      *gfx.Sprite
+	UFOBurst []*gfx.Sprite
+	Fireball []*gfx.Sprite
+	Base     *gfx.Sprite
 
 	// Optional hold-timeout overrides in ticks (0 => derive from term.HoldInitial /
 	// term.HoldRepeat at TickHz). Tests set these to small values.
@@ -153,15 +197,34 @@ type Game struct {
 	scoreSub         int  // survival-bonus accumulator (NOTES.md §5: +10/sec)
 	extraLifeAwarded bool // one-shot bonus life at 10,000 (NOTES.md §5)
 
-	// Combat state (M3): stage spawns + the live entities/projectiles they become.
+	// Mission / section flow (M4). mission is nil for a single stage.
+	mission     *Mission
+	section     int // current section index (0-based); HUD shows section+1
+	checkpointX int // world column the ship respawns at (current section start)
+	loop        int // mission loop count (0 = first run); difficulty ramps with it
+
+	// Fuel (M4). fuelLevel drains each playing tick; empty => outOfFuel: the ship
+	// falls uncontrollably (fallV gravity) into the terrain and dies. alarmOn tracks
+	// the continuous low-fuel alarm so start/stop are posted exactly once each.
+	fuelLevel int
+	outOfFuel bool
+	fallV     fx
+	alarmOn   bool
+
+	// Combat state (M3/M4): stage spawns + the live entities/projectiles they become.
 	spawns     []Spawn
 	nextSpawn  int
 	rockets    []rocket
 	fuels      []fuel
+	ufos       []ufo
+	fireballs  []fireball
+	bases      []base
 	lasers     []laser
 	bombs      []bomb
 	explosions []explosion
-	kills      int // destroyed targets this game (debug/summary)
+	kills      int  // destroyed targets this game (debug/summary)
+	baseKilled bool // set by killBase; consumed by updatePlaying -> mission complete
+	baseMissed bool // set when a live base scrolls off; consumed -> section repeat
 
 	// Combat art (dims + pixels). See Config.
 	sprRocket     *gfx.Sprite
@@ -171,6 +234,10 @@ type Game struct {
 	sprBomb       *gfx.Sprite
 	sprExplAir    []*gfx.Sprite
 	sprExplGround []*gfx.Sprite
+	sprUFO        *gfx.Sprite
+	sprUfoBurst   []*gfx.Sprite
+	sprFireball   []*gfx.Sprite
+	sprBase       *gfx.Sprite
 }
 
 // New builds a Game at a fresh checkpoint (StatePlaying, StartLives). Panics if the
@@ -199,6 +266,7 @@ func New(cfg Config) *Game {
 		sink:    sink,
 		hold:    NewHoldMachine(initial, repeat),
 
+		mission:       cfg.Mission,
 		spawns:        cfg.Spawns,
 		sprRocket:     cfg.Rocket,
 		sprRocketFly:  cfg.RocketFly,
@@ -207,34 +275,62 @@ func New(cfg Config) *Game {
 		sprBomb:       cfg.Bomb,
 		sprExplAir:    cfg.ExplodeAir,
 		sprExplGround: cfg.ExplodeGround,
+		sprUFO:        cfg.UFO,
+		sprUfoBurst:   cfg.UFOBurst,
+		sprFireball:   cfg.Fireball,
+		sprBase:       cfg.Base,
 	}
 	g.reset()
 	return g
 }
 
-// reset returns to a brand-new game: full lives, zero score, ship at the checkpoint.
+// reset returns to a brand-new game: full lives, zero score, loop 0, ship at the
+// first section's checkpoint (world x=0). This is the game-over -> fresh-game path,
+// so the difficulty loop resets too (NOTES.md §4).
 func (g *Game) reset() {
 	g.lives = StartLives
 	g.score = 0
 	g.scoreSub = 0
 	g.extraLifeAwarded = false
 	g.kills = 0
+	g.loop = 0
+	g.section = 0
+	g.checkpointX = 0
 	g.spawnAtCheckpoint()
 }
 
-// spawnAtCheckpoint places the ship at the checkpoint (start of the test terrain),
-// clears held input, and enters StatePlaying. Fuel/positions reset here (fuel is
-// M4; this is the reset hook DESIGN.md §8 calls for).
+// spawnAtCheckpoint places the ship at the current section checkpoint (world
+// column checkpointX; 0 without a mission), refuels, clears held input and all
+// combat, and enters StatePlaying. This is the death/respawn hook and the
+// section-repeat hook. Score/lives/loop are preserved (only reset() clears those).
 func (g *Game) spawnAtCheckpoint() {
-	g.cameraX = 0
+	if g.alarmOn { // silence a lingering low-fuel alarm across the respawn
+		g.sink.Post(snd.CmdAlarmStop)
+		g.alarmOn = false
+	}
+	g.cameraX = g.checkpointX
 	g.cameraSub = 0
 	g.shipX = toFx(spawnPxX)
 	g.shipY = toFx(spawnPxY)
+	g.fuelLevel = FuelMax // fuel refills on death/respawn (DESIGN.md §6.2, NOTES.md §4)
+	g.outOfFuel = false
+	g.fallV = 0
 	g.state = StatePlaying
 	g.stateTimer = 0
 	g.hold.Reset()
 	g.clearCombat()
+	g.seekSpawns()
 	g.clampShip()
+}
+
+// seekSpawns advances nextSpawn to the first spawn at or after the checkpoint, so
+// a per-section respawn does not replay earlier sections' spawns. spawns are sorted
+// by X (Stage guarantees it), so a linear scan from 0 is fine and total.
+func (g *Game) seekSpawns() {
+	g.nextSpawn = 0
+	for g.nextSpawn < len(g.spawns) && g.spawns[g.nextSpawn].X < g.checkpointX {
+		g.nextSpawn++
+	}
 }
 
 // Update advances the simulation by exactly one tick given the key events that
@@ -254,11 +350,11 @@ func (g *Game) Update(events []term.Event) {
 		case term.KeyRight:
 			g.hold.Press(DirRight, g.tick)
 		case term.KeyLaser:
-			if g.state == StatePlaying {
+			if g.state == StatePlaying && !g.outOfFuel { // inputs die when the tank is empty
 				g.fireLaser() // spawns the shot (cap 4) and posts CmdLaser on fire
 			}
 		case term.KeyBomb:
-			if g.state == StatePlaying {
+			if g.state == StatePlaying && !g.outOfFuel {
 				g.dropBomb() // spawns the arc (cap 2) and posts CmdBomb on drop
 			}
 		}
@@ -273,6 +369,11 @@ func (g *Game) Update(events []term.Event) {
 		if g.stateTimer <= 0 {
 			g.finishDeath()
 		}
+	case StateMissionComplete:
+		g.stateTimer--
+		if g.stateTimer <= 0 {
+			g.loopToStart()
+		}
 	case StateGameOver:
 		g.stateTimer--
 		if g.stateTimer <= 0 {
@@ -281,22 +382,33 @@ func (g *Game) Update(events []term.Event) {
 	}
 }
 
-// updatePlaying handles a live tick: move ship, scroll, score, collide.
+// updatePlaying handles a live tick: fuel, ship movement, scroll, section flow,
+// combat, scoring, and collision.
 func (g *Game) updatePlaying() {
-	// Ship movement from held directions (independent axes -> diagonals allowed).
-	if g.hold.Held(DirLeft) {
-		g.shipX -= ShipSpeedX
+	g.updateFuel()
+
+	if g.outOfFuel {
+		// Loss of control: inputs are dead and the ship falls under gravity until it
+		// meets the terrain (NOTES.md §4). Held state is ignored.
+		g.fallV += FuelFallAccel
+		g.shipY += g.fallV
+		g.clampShip()
+	} else {
+		// Ship movement from held directions (independent axes -> diagonals allowed).
+		if g.hold.Held(DirLeft) {
+			g.shipX -= ShipSpeedX
+		}
+		if g.hold.Held(DirRight) {
+			g.shipX += ShipSpeedX
+		}
+		if g.hold.Held(DirUp) {
+			g.shipY -= ShipSpeedY
+		}
+		if g.hold.Held(DirDown) {
+			g.shipY += ShipSpeedY
+		}
+		g.clampShip()
 	}
-	if g.hold.Held(DirRight) {
-		g.shipX += ShipSpeedX
-	}
-	if g.hold.Held(DirUp) {
-		g.shipY -= ShipSpeedY
-	}
-	if g.hold.Held(DirDown) {
-		g.shipY += ShipSpeedY
-	}
-	g.clampShip()
 
 	// Scroll the camera: 1 world px every ScrollDiv ticks.
 	g.cameraSub++
@@ -304,10 +416,25 @@ func (g *Game) updatePlaying() {
 		g.cameraSub = 0
 		g.cameraX++
 	}
+	g.advanceSection()
 
 	// Scroll the world under any projectiles/entities, then run combat (spawns,
-	// rockets, lasers, bombs, explosions, kills, scoring).
+	// rockets, UFOs, fireballs, base, lasers, bombs, explosions, kills, scoring).
 	g.updateCombat()
+
+	// Base destroyed this tick -> mission complete (before the death check so a
+	// point-blank bomb that also grazes terrain still wins).
+	if g.baseKilled {
+		g.baseKilled = false
+		g.enterMissionComplete()
+		return
+	}
+	// Base scrolled off un-destroyed -> repeat the section (a "miss", no life lost).
+	if g.baseMissed {
+		g.baseMissed = false
+		g.spawnAtCheckpoint()
+		return
+	}
 
 	// Survival bonus: +10 points per second (NOTES.md §5), routed through addScore
 	// so it can trip the extra-life award.
@@ -317,9 +444,82 @@ func (g *Game) updatePlaying() {
 		g.addScore(10)
 	}
 
-	if g.terrainCollision() || g.shipHitRocket() {
+	if g.terrainCollision() || g.shipHitHazard() {
 		g.die()
 	}
+}
+
+// updateFuel drains the gauge for this tick, drives the low-fuel alarm start/stop
+// exactly once at the threshold crossings, and trips the out-of-fuel fall when the
+// tank runs dry (NOTES.md §4). No-op once already out of fuel (the gauge stays 0).
+func (g *Game) updateFuel() {
+	if g.outOfFuel {
+		return
+	}
+	g.fuelLevel -= FuelDrainBase + g.loop*FuelDrainRampPerLoop
+	if g.fuelLevel <= 0 {
+		g.fuelLevel = 0
+		g.outOfFuel = true
+		g.fallV = 0
+		if !g.alarmOn { // ensure the alarm is sounding as the ship goes down
+			g.sink.Post(snd.CmdAlarmStart)
+			g.alarmOn = true
+		}
+		return
+	}
+	// Low-fuel alarm: on when at/below the threshold, off above it.
+	if !g.alarmOn && g.fuelLevel <= FuelLowThreshold {
+		g.sink.Post(snd.CmdAlarmStart)
+		g.alarmOn = true
+	} else if g.alarmOn && g.fuelLevel > FuelLowThreshold {
+		g.sink.Post(snd.CmdAlarmStop)
+		g.alarmOn = false
+	}
+}
+
+// refuel adds a tank's worth of fuel (capped at full) and silences the low-fuel
+// alarm if the refill lifts the gauge back above the threshold (NOTES.md §4).
+func (g *Game) refuel() {
+	g.fuelLevel += FuelRefill
+	if g.fuelLevel > FuelMax {
+		g.fuelLevel = FuelMax
+	}
+	if g.alarmOn && g.fuelLevel > FuelLowThreshold {
+		g.sink.Post(snd.CmdAlarmStop)
+		g.alarmOn = false
+	}
+}
+
+// advanceSection updates the current section as the camera crosses a section
+// boundary, moving the checkpoint forward and posting the (speculative) section
+// cue. No-op without a mission.
+func (g *Game) advanceSection() {
+	if g.mission == nil {
+		return
+	}
+	sec := g.mission.SectionAt(g.cameraX)
+	for g.section < sec {
+		g.section++
+		g.checkpointX = g.mission.SectionStart(g.section)
+		g.sink.Post(snd.CmdSectionAdvance)
+	}
+}
+
+// enterMissionComplete shows the mission-complete banner briefly, then loops to
+// section 1 at higher difficulty (loopToStart).
+func (g *Game) enterMissionComplete() {
+	g.sink.Post(snd.CmdMissionComplete)
+	g.state = StateMissionComplete
+	g.stateTimer = MissionCompleteTicks
+}
+
+// loopToStart begins the next mission loop: harder (faster fuel drain + enemies),
+// back at section 1, keeping score and lives (NOTES.md §4).
+func (g *Game) loopToStart() {
+	g.loop++
+	g.section = 0
+	g.checkpointX = 0
+	g.spawnAtCheckpoint()
 }
 
 // clampShip confines the ship to the left ~2/3 horizontally and the full playfield
@@ -372,7 +572,7 @@ func (g *Game) terrainCollision() bool {
 func (g *Game) die() {
 	g.lives--
 	px, py := g.ShipPx()
-	g.spawnExplosion(px, py, false) // air burst at the ship
+	g.spawnExplosion(px, py, explAir) // air burst at the ship
 	g.sink.Post(snd.CmdShipDeath)
 	g.state = StateDying
 	g.stateTimer = RespawnPauseTicks
@@ -419,3 +619,40 @@ func (g *Game) Kills() int { return g.kills }
 func (g *Game) Counts() (lasers, bombs, rockets, fuels, explosions int) {
 	return len(g.lasers), len(g.bombs), len(g.rockets), len(g.fuels), len(g.explosions)
 }
+
+// EnemyCounts reports the M4 entity counts (UFOs, fireballs, bases).
+func (g *Game) EnemyCounts() (ufos, fireballs, bases int) {
+	return len(g.ufos), len(g.fireballs), len(g.bases)
+}
+
+// Fuel is the current fuel gauge level in [0, FuelMax].
+func (g *Game) Fuel() int { return g.fuelLevel }
+
+// FuelFrac is the fuel gauge as a fraction in [0,1] (for the HUD bar).
+func (g *Game) FuelFrac() float64 { return float64(g.fuelLevel) / float64(FuelMax) }
+
+// OutOfFuel reports whether the tank has run dry (ship falling uncontrollably).
+func (g *Game) OutOfFuel() bool { return g.outOfFuel }
+
+// Section is the current 0-based section index; the HUD shows Section()+1.
+func (g *Game) Section() int { return g.section }
+
+// SectionName is the label for the current section ("" without a mission).
+func (g *Game) SectionName() string {
+	if g.mission == nil {
+		return ""
+	}
+	return g.mission.SectionName(g.section)
+}
+
+// NumSections is the mission's section count (0 without a mission).
+func (g *Game) NumSections() int {
+	if g.mission == nil {
+		return 0
+	}
+	return g.mission.NumSections()
+}
+
+// Loop is the mission loop count (0 on the first run; rises each time the Base is
+// destroyed and the game loops with faster fuel drain + enemies).
+func (g *Game) Loop() int { return g.loop }

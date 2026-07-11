@@ -18,8 +18,11 @@ import (
 type SpawnType int
 
 const (
-	SpawnRocket SpawnType = iota // "rocket": ground missile, optionally launching
-	SpawnFuel                    // "fuel":   bombable fuel tank
+	SpawnRocket   SpawnType = iota // "rocket":   ground missile, optionally launching
+	SpawnFuel                      // "fuel":     bombable fuel tank
+	SpawnUFO                       // "ufo":      weaving saucer (M4, section 2)
+	SpawnFireball                  // "fireball": leftward indestructible stream (M4, section 3)
+	SpawnBase                      // "base":     the Main Base target (M4, section 6)
 )
 
 // String renders a SpawnType for error messages and debug dumps.
@@ -29,6 +32,12 @@ func (t SpawnType) String() string {
 		return "rocket"
 	case SpawnFuel:
 		return "fuel"
+	case SpawnUFO:
+		return "ufo"
+	case SpawnFireball:
+		return "fireball"
+	case SpawnBase:
+		return "base"
 	default:
 		return "?"
 	}
@@ -44,6 +53,11 @@ type Spawn struct {
 	Type    SpawnType
 	Launch  bool
 	Trigger int
+	// Y is an optional playfield row: for ufo it is the vertical centre of the
+	// weave; for fireball the entry row of the leftward stream. 0 (the default)
+	// means "use the entity's default height" (combat.go). Ignored for rocket/
+	// fuel/base, which sit on the terrain floor.
+	Y int
 }
 
 // Stage is a parsed .stg file: a per-column terrain height map plus the list of
@@ -94,8 +108,9 @@ func NewStage(cols [][2]int, spawns []Spawn) *Stage {
 //     in order; the Nth terrain line is world column N. Requires
 //     0 <= ceilY < floorY <= PlayH (a non-empty flight gap, open sky = ceilY 0).
 //   - Spawn: `x type [k=v ...]` — first token an int world-x, second a type
-//     keyword (rocket|fuel). Recognised params: launch=0|1, trigger=<int>.
-//     A rocket with launch=1 must give trigger>0.
+//     keyword (rocket|fuel|ufo|fireball|base). Recognised params: launch=0|1,
+//     trigger=<int> (rockets only), y=<int> (ufo/fireball only). A rocket with
+//     launch=1 must give trigger>0.
 //
 // '#' starts a comment to end of line (whole-line or trailing). Blank lines are
 // ignored. name prefixes error messages (the file path).
@@ -181,8 +196,14 @@ func parseSpawnFields(fields [][]byte) (Spawn, error) {
 		sp.Type = SpawnRocket
 	case "fuel":
 		sp.Type = SpawnFuel
+	case "ufo":
+		sp.Type = SpawnUFO
+	case "fireball":
+		sp.Type = SpawnFireball
+	case "base":
+		sp.Type = SpawnBase
 	default:
-		return Spawn{}, fmt.Errorf("spawn at x=%d: unknown type %q (want rocket|fuel)", x, fields[1])
+		return Spawn{}, fmt.Errorf("spawn at x=%d: unknown type %q (want rocket|fuel|ufo|fireball|base)", x, fields[1])
 	}
 
 	for _, kv := range fields[2:] {
@@ -207,16 +228,27 @@ func parseSpawnFields(fields [][]byte) (Spawn, error) {
 				return Spawn{}, fmt.Errorf("spawn at x=%d: trigger must be >= 0, got %d", x, n)
 			}
 			sp.Trigger = n
+		case "y":
+			if n < 0 || n >= gfx.PlayH {
+				return Spawn{}, fmt.Errorf("spawn at x=%d: y must be in [0,%d), got %d", x, gfx.PlayH, n)
+			}
+			sp.Y = n
 		default:
 			return Spawn{}, fmt.Errorf("spawn at x=%d: unknown param %q", x, key)
 		}
 	}
 
+	// Per-type param rules.
+	if sp.Launch || sp.Trigger != 0 {
+		if sp.Type != SpawnRocket {
+			return Spawn{}, fmt.Errorf("spawn at x=%d: launch/trigger only apply to rockets", x)
+		}
+	}
 	if sp.Type == SpawnRocket && sp.Launch && sp.Trigger <= 0 {
 		return Spawn{}, fmt.Errorf("spawn at x=%d: launch=1 requires trigger>0", x)
 	}
-	if sp.Type != SpawnRocket && (sp.Launch || sp.Trigger != 0) {
-		return Spawn{}, fmt.Errorf("spawn at x=%d: launch/trigger only apply to rockets", x)
+	if sp.Y != 0 && sp.Type != SpawnUFO && sp.Type != SpawnFireball {
+		return Spawn{}, fmt.Errorf("spawn at x=%d: y only applies to ufo/fireball", x)
 	}
 	return sp, nil
 }

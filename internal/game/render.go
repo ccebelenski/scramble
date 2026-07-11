@@ -20,16 +20,70 @@ const (
 // terrain from the height map, the ship sprite, and the base HUD. The live
 // debug/FPS overlay (if any) is drawn on top by the caller. Allocation-free.
 func (g *Game) Draw(f *gfx.Frame) {
-	f.Fill(skyColor)
+	f.Fill(g.skyColor())
 	g.drawStars(f)
 	g.drawTerrain(f)
 	g.drawFuels(f)
+	g.drawBases(f)
 	g.drawRockets(f)
+	g.drawUFOs(f)
+	g.drawFireballs(f)
 	g.drawBombs(f)
 	g.drawLasers(f)
 	g.drawShip(f)
 	g.drawExplosions(f) // bursts on top so kills read clearly
 	g.drawHUD(f)
+}
+
+// skyColor picks the backdrop for the current section: the mountain sections use
+// the deep-navy starfield; city/cave/base sections are black (NOTES.md §6).
+func (g *Game) skyColor() uint8 {
+	switch g.section {
+	case 3, 4, 5: // CITY, CAVES, BASE
+		return gfx.Black
+	default:
+		return skyColor
+	}
+}
+
+// drawUFOs blits each live saucer at its weaving screen position.
+func (g *Game) drawUFOs(f *gfx.Frame) {
+	if g.sprUFO == nil {
+		return
+	}
+	for i := range g.ufos {
+		u := &g.ufos[i]
+		if u.alive {
+			gfx.Blit(f, g.sprUFO, u.worldX-g.cameraX, u.screenY())
+		}
+	}
+}
+
+// drawFireballs blits each live fireball, animating its spin frames.
+func (g *Game) drawFireballs(f *gfx.Frame) {
+	if len(g.sprFireball) == 0 {
+		return
+	}
+	spr := g.sprFireball[int(g.tick/fireballAnimDiv)%len(g.sprFireball)]
+	for i := range g.fireballs {
+		fb := &g.fireballs[i]
+		if fb.alive {
+			gfx.Blit(f, spr, fb.x, fb.y)
+		}
+	}
+}
+
+// drawBases blits the live Main Base target on its ledge.
+func (g *Game) drawBases(f *gfx.Frame) {
+	if g.sprBase == nil {
+		return
+	}
+	for i := range g.bases {
+		b := &g.bases[i]
+		if b.alive {
+			gfx.Blit(f, g.sprBase, b.worldX-g.cameraX, b.y)
+		}
+	}
 }
 
 // drawFuels blits each live fuel tank at its scrolled screen position.
@@ -93,10 +147,7 @@ func (g *Game) drawLasers(f *gfx.Frame) {
 func (g *Game) drawExplosions(f *gfx.Frame) {
 	for i := range g.explosions {
 		e := &g.explosions[i]
-		frames := g.sprExplAir
-		if e.ground {
-			frames = g.sprExplGround
-		}
+		frames := g.explFrames(e.kind)
 		if e.frame < len(frames) {
 			gfx.Blit(f, frames[e.frame], e.x, e.y)
 		}
@@ -149,8 +200,11 @@ func (g *Game) drawShip(f *gfx.Frame) {
 	gfx.Blit(f, g.ship, px, py)
 }
 
-// drawHUD draws the persistent HUD strip: score placeholder, lives, and a static
-// fuel gauge (fuel is M4) — the arcade layout from NOTES.md §6.
+// sectionLabels are the six progress-strip cells (NOTES.md §6).
+var sectionLabels = [6]string{"1ST", "2ND", "3RD", "4TH", "5TH", "BASE"}
+
+// drawHUD draws the persistent HUD: score header, lives, the section-progress
+// strip, the live fuel gauge, and the state banners (NOTES.md §6).
 func (g *Game) drawHUD(f *gfx.Frame) {
 	gfx.DrawText(f, 4, 2, "1UP", gfx.Cyan)
 	gfx.DrawText(f, 80, 2, "HIGH SCORE", gfx.Cyan)
@@ -160,17 +214,63 @@ func (g *Game) drawHUD(f *gfx.Frame) {
 	// Lives counter, top-right.
 	gfx.DrawText(f, gfx.PlayW-56, 2, fmt.Sprintf("LIVES %d", g.lives), gfx.LavenderWhite)
 
-	// Big centered banner for the terminal states.
+	g.drawSectionStrip(f)
+
+	// Big centered banners for the terminal states.
 	switch g.state {
 	case StateGameOver:
-		msg := "GAME OVER"
-		gfx.DrawText(f, (gfx.PlayW-gfx.TextWidth(msg))/2, gfx.PlayH/2-2, msg, gfx.BrightRed)
+		g.centerText(f, "GAME OVER", gfx.PlayH/2-2, gfx.BrightRed)
+	case StateMissionComplete:
+		g.centerText(f, "MISSION COMPLETE", gfx.PlayH/2-8, gfx.Yellow)
+		g.centerText(f, fmt.Sprintf("LOOP %d", g.loop+2), gfx.PlayH/2, gfx.Cyan)
 	}
 
-	// Static fuel gauge along the bottom (NOTES.md §6).
-	gfx.DrawText(f, 4, gfx.PlayH-9, "FUEL", gfx.Yellow)
-	f.FillRect(40, gfx.PlayH-9, 140, gfx.FontH, gfx.OrangeRed)
-	f.FillRect(40, gfx.PlayH-9, 120, gfx.FontH, gfx.Blue)
+	g.drawFuelGauge(f)
+}
+
+// drawSectionStrip renders the 1ST..BASE progress cells just below the header:
+// sections up to and including the current one are lit (orange), the rest are
+// unreached (purple) — NOTES.md §6. Only shown for a mission.
+func (g *Game) drawSectionStrip(f *gfx.Frame) {
+	if g.mission == nil {
+		return
+	}
+	for i, lbl := range sectionLabels {
+		x := 6 + i*36
+		col := gfx.Purple
+		if i <= g.section {
+			col = gfx.OrangeRed
+		}
+		gfx.DrawText(f, x, 16, lbl, col)
+	}
+}
+
+// drawFuelGauge draws the bottom fuel bar with the blue "remaining" block sized to
+// the real gauge level; the FUEL label blinks red while the low-fuel alarm sounds
+// (NOTES.md §6).
+func (g *Game) drawFuelGauge(f *gfx.Frame) {
+	label, lcol := "FUEL", gfx.Yellow
+	if g.alarmOn && (g.tick/8)%2 == 0 {
+		lcol = gfx.BrightRed // blink while low / empty
+	}
+	gfx.DrawText(f, 4, gfx.PlayH-9, label, lcol)
+
+	const barX, barW = 40, 140
+	f.FillRect(barX, gfx.PlayH-9, barW, gfx.FontH, gfx.OrangeRed)
+	blue := g.fuelLevel * barW / FuelMax
+	if blue < 0 {
+		blue = 0
+	} else if blue > barW {
+		blue = barW
+	}
+	if blue > 0 {
+		f.FillRect(barX, gfx.PlayH-9, blue, gfx.FontH, gfx.Blue)
+	}
+}
+
+// centerText draws s horizontally centred at row y.
+func (g *Game) centerText(f *gfx.Frame, s string, y int, idx uint8) {
+	gfx.DrawText(f, (gfx.PlayW-gfx.TextWidth(s))/2, y, s, idx)
 }
 
 // DebugLines returns the overlay text lines describing the feel-critical hold state
@@ -178,11 +278,31 @@ func (g *Game) drawHUD(f *gfx.Frame) {
 // headless summary (DESIGN.md §8: overlay shows hold-state + recent sound cmds).
 func (g *Game) DebugLines() []string {
 	nl, nb, nr, nf, ne := g.Counts()
+	nu, nfb, nbase := g.EnemyCounts()
+	sec := fmt.Sprintf("%d", g.section+1)
+	if name := g.SectionName(); name != "" {
+		sec = fmt.Sprintf("%d %s", g.section+1, name)
+	}
 	return []string{
 		fmt.Sprintf("TICK %d STATE %s", g.tick, g.state),
-		fmt.Sprintf("SHIP %d,%d WX %d CAM %d", fxPx(g.shipX), fxPx(g.shipY), g.ShipWorldX(), g.cameraX),
+		fmt.Sprintf("SEC %s LOOP %d CAM %d", sec, g.loop, g.cameraX),
+		fmt.Sprintf("SHIP %d,%d WX %d", fxPx(g.shipX), fxPx(g.shipY), g.ShipWorldX()),
+		fmt.Sprintf("FUEL %d/%d%s", g.fuelLevel, FuelMax, fuelTag(g.outOfFuel, g.alarmOn)),
 		fmt.Sprintf("HOLD %s LIVES %d SCORE %d KILLS %d", g.hold.String(), g.lives, g.score, g.kills),
-		fmt.Sprintf("LZR %d BMB %d RKT %d FUEL %d EXP %d", nl, nb, nr, nf, ne),
+		fmt.Sprintf("LZR %d BMB %d RKT %d FTK %d UFO %d FBL %d BAS %d EXP %d",
+			nl, nb, nr, nf, nu, nfb, nbase, ne),
+	}
+}
+
+// fuelTag annotates the fuel debug line with the alarm/empty state.
+func fuelTag(empty, alarm bool) string {
+	switch {
+	case empty:
+		return " EMPTY"
+	case alarm:
+		return " LOW"
+	default:
+		return ""
 	}
 }
 
@@ -191,10 +311,13 @@ func (g *Game) DebugLines() []string {
 func (g *Game) StateSummary() string {
 	px, py := g.ShipPx()
 	nl, nb, nr, nf, ne := g.Counts()
+	nu, nfb, nbase := g.EnemyCounts()
 	return fmt.Sprintf(
-		"tick=%d state=%s lives=%d score=%d kills=%d camera_x=%d ship_px=%d,%d ship_world_x=%d held=%s "+
-			"lasers=%d bombs=%d rockets=%d fuels=%d explosions=%d",
-		g.tick, g.state, g.lives, g.score, g.kills, g.cameraX, px, py, g.ShipWorldX(), g.hold.String(),
-		nl, nb, nr, nf, ne,
+		"tick=%d state=%s section=%d loop=%d fuel=%d/%d lives=%d score=%d kills=%d camera_x=%d "+
+			"ship_px=%d,%d ship_world_x=%d held=%s "+
+			"lasers=%d bombs=%d rockets=%d fuels=%d ufos=%d fireballs=%d bases=%d explosions=%d",
+		g.tick, g.state, g.section+1, g.loop, g.fuelLevel, FuelMax, g.lives, g.score, g.kills, g.cameraX,
+		px, py, g.ShipWorldX(), g.hold.String(),
+		nl, nb, nr, nf, nu, nfb, nbase, ne,
 	)
 }

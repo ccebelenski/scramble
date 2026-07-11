@@ -12,13 +12,19 @@ const (
 	TargetRocketGround Target = iota // idle ground missile
 	TargetRocketAir                  // in-flight (launched) missile
 	TargetFuel                       // fuel tank
+	TargetUFO                        // weaving saucer (M4)
+	TargetBase                       // the Main Base at the end of section 6 (M4)
 )
 
-// scoreTable maps a destroyed Target to its point value (NOTES.md §5).
+// scoreTable maps a destroyed Target to its point value (NOTES.md §5). Mystery
+// bases (100/200/300) are intentionally omitted — the section reference frames do
+// not show them, so M4 skips mystery popups (see PROGRESS/task notes).
 var scoreTable = map[Target]int{
 	TargetRocketGround: 50,
 	TargetRocketAir:    80,
 	TargetFuel:         150,
+	TargetUFO:          100,
+	TargetBase:         800,
 }
 
 // Points returns the score for destroying t (0 for an unknown target).

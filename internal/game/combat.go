@@ -29,6 +29,28 @@ const (
 	// — slower than the ship's 1.5 so a triggered missile is dodgeable but a real
 	// threat if ignored (NOTES.md §4: "rise up to meet you").
 	RocketRiseSpeed fx = 256
+	// RocketRiseRamp: extra climb speed per mission loop (8.8 px/tick), part of the
+	// per-loop "faster enemies" ramp (NOTES.md §4).
+	RocketRiseRamp fx = 48
+
+	// --- UFO (section 2) ---------------------------------------------------
+	// A UFO is anchored in the world (carried left by the scroll) and weaves
+	// vertically as an integer sinusoid (isin, terrain.go), so its motion is
+	// replay-exact. [IMPL] amplitude ~28 px and a ~96-tick period give the lazy
+	// green-saucer weave of NOTES.md §4; killable, 100 pts.
+	UFOAmplitude = 28 // peak vertical excursion from the weave centre (px)
+	UFOPeriod    = 96 // ticks per full weave cycle at loop 0
+	UFOPhaseStep = 1  // phase advance per tick at loop 0 (+1 per loop => faster weave)
+	UFODefaultY  = 96 // weave centre when a spawn gives no y= (upper sky)
+
+	// --- Fireball (section 3) ---------------------------------------------
+	// Streams right-to-left in SCREEN space faster than the scroll, indestructible
+	// (NOTES.md §4). [IMPL] 2 px/tick at loop 0 — clearly outruns the ~0.5 px/tick
+	// scroll so it reads as an incoming hazard; +1 px/tick per loop.
+	FireballSpeed     = 2
+	FireballSpeedRamp = 1
+	FireballDefaultY  = 120 // entry row when a spawn gives no y=
+	fireballAnimDiv   = 5   // ticks per fireball spin frame
 
 	// explFrameTicks: ticks each explosion animation frame is shown.
 	explFrameTicks = 4
@@ -39,6 +61,15 @@ const (
 	// spawnMargin: activate a spawn once it is within this many px to the right of
 	// the visible field, so it is on-screen the moment it scrolls in.
 	spawnMargin = 8
+)
+
+// explKind selects which frame set an explosion animates through.
+type explKind int
+
+const (
+	explAir    explKind = iota // in-flight target / ship burst (explode_air.*)
+	explGround                 // ground target / bomb-on-terrain burst (explode_ground.*)
+	explUFO                    // saucer spinning-star burst (ufo_burst.*)
 )
 
 // --- Entity types ---------------------------------------------------------
@@ -81,13 +112,42 @@ type bomb struct {
 	alive  bool
 }
 
-// explosion is a short-lived animation at a fixed screen position. ground==true
-// selects the ground-burst frames, else the air-burst frames.
+// ufo is a weaving saucer (section 2). It is anchored in the world (scroll carries
+// it left) and its screen y is worldY == baseY + amplitude*sin(phase). Killable by
+// laser or bomb (100 pts); lethal to the ship on contact (NOTES.md §4/§5).
+type ufo struct {
+	worldX int
+	baseY  int
+	phase  int // advances by ufoPhaseStep() per tick
+	w, h   int
+	alive  bool
+}
+
+// fireball is an indestructible leftward stream (section 3), tracked in SCREEN
+// space (it outruns the scroll). Lethal on contact; cannot be shot (NOTES.md §4).
+type fireball struct {
+	x, y  int
+	w, h  int
+	alive bool
+}
+
+// base is the static Main Base target on a ledge at the end of section 6. Bombing
+// it awards 800 and completes the mission (NOTES.md §4/§5); a laser will not do —
+// the arcade requires a bomb/dive.
+type base struct {
+	worldX int
+	y      int
+	w, h   int
+	alive  bool
+}
+
+// explosion is a short-lived animation at a fixed screen position; kind selects
+// the frame set (air / ground / ufo-burst).
 type explosion struct {
-	x, y   int
-	ground bool
-	frame  int
-	timer  int
+	x, y  int
+	kind  explKind
+	frame int
+	timer int
 }
 
 // --- Firing (called from Update on z/x) -----------------------------------
@@ -136,6 +196,9 @@ func (g *Game) dropBomb() {
 func (g *Game) updateCombat() {
 	g.activateSpawns()
 	g.updateRockets()
+	g.updateUFOs()
+	g.updateFireballs()
+	g.updateBases()
 	g.updateLasers()
 	g.updateBombs()
 	g.updateExplosions()
@@ -180,6 +243,93 @@ func (g *Game) instantiate(sp Spawn) {
 		}
 		w, h := g.sprFuel.W, g.sprFuel.H
 		g.fuels = append(g.fuels, fuel{worldX: sp.X, y: floorY - h, w: w, h: h, alive: true})
+	case SpawnUFO:
+		if g.sprUFO == nil {
+			return
+		}
+		baseY := sp.Y
+		if baseY == 0 {
+			baseY = UFODefaultY
+		}
+		g.ufos = append(g.ufos, ufo{
+			worldX: sp.X, baseY: baseY, w: g.sprUFO.W, h: g.sprUFO.H, alive: true,
+		})
+	case SpawnFireball:
+		if g.sprFireball == nil {
+			return
+		}
+		y := sp.Y
+		if y == 0 {
+			y = FireballDefaultY
+		}
+		fr := g.sprFireball[0]
+		// Enter from the right screen edge and stream left (screen space).
+		g.fireballs = append(g.fireballs, fireball{
+			x: gfx.PlayW, y: y, w: fr.W, h: fr.H, alive: true,
+		})
+	case SpawnBase:
+		if g.sprBase == nil {
+			return
+		}
+		w, h := g.sprBase.W, g.sprBase.H
+		g.bases = append(g.bases, base{worldX: sp.X, y: floorY - h, w: w, h: h, alive: true})
+	}
+}
+
+// updateUFOs advances each saucer's weave phase and retires those scrolled off the
+// left. Vertical position is derived on the fly (ufoScreenY) so it stays exact.
+func (g *Game) updateUFOs() {
+	step := g.ufoPhaseStep()
+	for i := range g.ufos {
+		u := &g.ufos[i]
+		if !u.alive {
+			continue
+		}
+		u.phase += step
+		if u.worldX-g.cameraX+u.w < 0 { // scrolled off the left
+			u.alive = false
+		}
+	}
+}
+
+// ufoScreenY is a UFO's current screen-space top-left y (weave centre + integer
+// sinusoid, clamped into the playfield).
+func (u *ufo) screenY() int {
+	y := u.baseY + UFOAmplitude*isin(u.phase, UFOPeriod)/isinScale
+	if y < 0 {
+		y = 0
+	} else if y > gfx.PlayH-u.h {
+		y = gfx.PlayH - u.h
+	}
+	return y
+}
+
+// updateFireballs streams each fireball left at the loop-scaled speed and retires
+// those that leave the field.
+func (g *Game) updateFireballs() {
+	sp := g.fireballSpeed()
+	for i := range g.fireballs {
+		fb := &g.fireballs[i]
+		if !fb.alive {
+			continue
+		}
+		fb.x -= sp
+		if fb.x+fb.w < 0 {
+			fb.alive = false
+		}
+	}
+}
+
+// updateBases retires a Main Base that scrolls off the left un-destroyed. That is
+// a "miss" (NOTES.md §4: the Base screen repeats until you destroy it); the caller
+// (updatePlaying) detects the miss and repeats the section.
+func (g *Game) updateBases() {
+	for i := range g.bases {
+		b := &g.bases[i]
+		if b.alive && b.worldX-g.cameraX+b.w < 0 {
+			b.alive = false
+			g.baseMissed = true
+		}
 	}
 }
 
@@ -197,7 +347,7 @@ func (g *Game) updateRockets() {
 			g.sink.Post(snd.CmdRocketLaunch)
 		}
 		if r.launched {
-			r.y -= RocketRiseSpeed
+			r.y -= g.rocketRise()
 			if fxPx(r.y)+r.h < 0 { // climbed off the top
 				r.alive = false
 			}
@@ -220,19 +370,36 @@ func (g *Game) updateLasers() {
 			l.alive = false
 			continue
 		}
-		for j := range g.rockets {
-			r := &g.rockets[j]
-			if !r.alive {
-				continue
-			}
-			rx := r.worldX - g.cameraX
-			if aabb(l.x, l.y, l.w, l.h, rx, fxPx(r.y), r.w, r.h) {
-				g.killRocket(r)
-				l.alive = false
-				break
-			}
+		if g.laserHitTargets(l) {
+			l.alive = false
 		}
 	}
+}
+
+// laserHitTargets checks a laser against rockets and UFOs (both killable by laser;
+// fuel/base/fireball are not). Returns true on the first hit, having destroyed it.
+func (g *Game) laserHitTargets(l *laser) bool {
+	for j := range g.rockets {
+		r := &g.rockets[j]
+		if !r.alive {
+			continue
+		}
+		if aabb(l.x, l.y, l.w, l.h, r.worldX-g.cameraX, fxPx(r.y), r.w, r.h) {
+			g.killRocket(r)
+			return true
+		}
+	}
+	for j := range g.ufos {
+		u := &g.ufos[j]
+		if !u.alive {
+			continue
+		}
+		if aabb(l.x, l.y, l.w, l.h, u.worldX-g.cameraX, u.screenY(), u.w, u.h) {
+			g.killUFO(u)
+			return true
+		}
+	}
+	return false
 }
 
 // updateBombs advances the bomb arc and resolves bomb-vs-entity and bomb-vs-
@@ -261,7 +428,7 @@ func (g *Game) updateBombs() {
 		// Terrain: explode when the bomb's base reaches the floor at its column.
 		floorY, ceilY := g.terrain.ColumnAt(g.cameraX + bx)
 		if by+b.h-1 >= floorY || (ceilY > 0 && by < ceilY) {
-			g.spawnExplosion(bx, by, true)
+			g.spawnExplosion(bx, by, explGround)
 			g.sink.Post(snd.CmdGroundExplosion)
 			b.alive = false
 		}
@@ -293,6 +460,28 @@ func (g *Game) bombHitEntities(b *bomb, bx, by int) bool {
 			return true
 		}
 	}
+	for j := range g.ufos {
+		u := &g.ufos[j]
+		if !u.alive {
+			continue
+		}
+		if aabb(bx, by, b.w, b.h, u.worldX-g.cameraX, u.screenY(), u.w, u.h) {
+			g.killUFO(u)
+			b.alive = false
+			return true
+		}
+	}
+	for j := range g.bases {
+		bs := &g.bases[j]
+		if !bs.alive {
+			continue
+		}
+		if aabb(bx, by, b.w, b.h, bs.worldX-g.cameraX, bs.y, bs.w, bs.h) {
+			g.killBase(bs)
+			b.alive = false
+			return true
+		}
+	}
 	return false
 }
 
@@ -303,38 +492,66 @@ func (g *Game) killRocket(r *rocket) {
 	rx, ry := r.worldX-g.cameraX, fxPx(r.y)
 	if r.launched {
 		g.addScore(TargetRocketAir.Points())
-		g.spawnExplosion(rx, ry, false)
+		g.spawnExplosion(rx, ry, explAir)
 		g.sink.Post(snd.CmdAirExplosion)
 	} else {
 		g.addScore(TargetRocketGround.Points())
-		g.spawnExplosion(rx, ry, true)
+		g.spawnExplosion(rx, ry, explGround)
 		g.sink.Post(snd.CmdGroundExplosion)
 	}
 	g.kills++
 }
 
-// killFuel destroys a fuel tank: award points and post the hit sound now; the
-// actual fuel REFILL is an M4 effect.
+// killFuel destroys a fuel tank: award points, post the hit sound, and REFILL the
+// gauge (NOTES.md §4/§7.7 — the tank tops off the fuel; M4).
 func (g *Game) killFuel(fl *fuel) {
 	fl.alive = false
 	g.addScore(TargetFuel.Points())
-	g.spawnExplosion(fl.worldX-g.cameraX, fl.y, true)
+	g.spawnExplosion(fl.worldX-g.cameraX, fl.y, explGround)
 	g.sink.Post(snd.CmdFuelHit)
-	// TODO(M4): apply fuel refill to the (not-yet-existing) fuel gauge here.
+	g.refuel()
+	g.kills++
+}
+
+// killUFO destroys a saucer: 100 pts, its spinning-star burst, and the UFO sound.
+func (g *Game) killUFO(u *ufo) {
+	u.alive = false
+	g.addScore(TargetUFO.Points())
+	g.spawnExplosion(u.worldX-g.cameraX, u.screenY(), explUFO)
+	g.sink.Post(snd.CmdUFODestroyed)
+	g.kills++
+}
+
+// killBase destroys the Main Base: 800 pts, a ground burst, the destroyed sound,
+// and it flags mission completion (handled by updatePlaying -> enterMissionComplete).
+func (g *Game) killBase(bs *base) {
+	bs.alive = false
+	g.addScore(TargetBase.Points())
+	g.spawnExplosion(bs.worldX-g.cameraX, bs.y, explGround)
+	g.sink.Post(snd.CmdBaseDestroyed)
+	g.baseKilled = true
 	g.kills++
 }
 
 // spawnExplosion queues a burst animation at screen (x,y); no-op if the frames
 // for that kind are not loaded.
-func (g *Game) spawnExplosion(x, y int, ground bool) {
-	frames := g.sprExplAir
-	if ground {
-		frames = g.sprExplGround
-	}
-	if len(frames) == 0 {
+func (g *Game) spawnExplosion(x, y int, kind explKind) {
+	if len(g.explFrames(kind)) == 0 {
 		return
 	}
-	g.explosions = append(g.explosions, explosion{x: x, y: y, ground: ground, timer: explFrameTicks})
+	g.explosions = append(g.explosions, explosion{x: x, y: y, kind: kind, timer: explFrameTicks})
+}
+
+// explFrames returns the frame set for an explosion kind.
+func (g *Game) explFrames(kind explKind) []*gfx.Sprite {
+	switch kind {
+	case explGround:
+		return g.sprExplGround
+	case explUFO:
+		return g.sprUfoBurst
+	default:
+		return g.sprExplAir
+	}
 }
 
 // updateExplosions advances each burst's animation and retires finished ones.
@@ -349,16 +566,26 @@ func (g *Game) updateExplosions() {
 	}
 }
 
-// shipHitRocket reports whether the ship's bounding box overlaps any live rocket
-// (idle or in flight) — either is lethal on contact (§6.2, task 6).
-func (g *Game) shipHitRocket() bool {
+// shipHitHazard reports whether the ship's bounding box overlaps any lethal live
+// entity — a rocket (idle or in flight), a weaving UFO, or a streaming fireball
+// (§6.2, NOTES.md §4). Fuel tanks and the (bomb-only) base are not lethal on touch.
+func (g *Game) shipHitHazard() bool {
 	px, py := g.ShipPx()
 	for i := range g.rockets {
 		r := &g.rockets[i]
-		if !r.alive {
-			continue
+		if r.alive && aabb(px, py, g.shipW, g.shipH, r.worldX-g.cameraX, fxPx(r.y), r.w, r.h) {
+			return true
 		}
-		if aabb(px, py, g.shipW, g.shipH, r.worldX-g.cameraX, fxPx(r.y), r.w, r.h) {
+	}
+	for i := range g.ufos {
+		u := &g.ufos[i]
+		if u.alive && aabb(px, py, g.shipW, g.shipH, u.worldX-g.cameraX, u.screenY(), u.w, u.h) {
+			return true
+		}
+	}
+	for i := range g.fireballs {
+		fb := &g.fireballs[i]
+		if fb.alive && aabb(px, py, g.shipW, g.shipH, fb.x, fb.y, fb.w, fb.h) {
 			return true
 		}
 	}
@@ -372,7 +599,11 @@ func (g *Game) compact() {
 	g.bombs = compactBombs(g.bombs)
 	g.rockets = compactRockets(g.rockets)
 	g.fuels = compactFuels(g.fuels)
-	g.explosions = compactExplosions(g.explosions, len(g.sprExplAir), len(g.sprExplGround))
+	g.ufos = compactUFOs(g.ufos)
+	g.fireballs = compactFireballs(g.fireballs)
+	g.bases = compactBases(g.bases)
+	g.explosions = compactExplosions(g.explosions,
+		len(g.sprExplAir), len(g.sprExplGround), len(g.sprUfoBurst))
 }
 
 // clearCombat drops all live combat state (used on respawn/reset so nothing
@@ -380,11 +611,27 @@ func (g *Game) compact() {
 func (g *Game) clearCombat() {
 	g.rockets = g.rockets[:0]
 	g.fuels = g.fuels[:0]
+	g.ufos = g.ufos[:0]
+	g.fireballs = g.fireballs[:0]
+	g.bases = g.bases[:0]
 	g.lasers = g.lasers[:0]
 	g.bombs = g.bombs[:0]
 	g.explosions = g.explosions[:0]
 	g.nextSpawn = 0
+	g.baseKilled = false
+	g.baseMissed = false
 }
+
+// --- per-loop difficulty ramp (NOTES.md §4: faster enemies each mission loop) ---
+
+// rocketRise is the launched-missile climb speed for the current loop (8.8 px/tick).
+func (g *Game) rocketRise() fx { return RocketRiseSpeed + fx(g.loop)*RocketRiseRamp }
+
+// ufoPhaseStep is the UFO weave-phase advance per tick for the current loop.
+func (g *Game) ufoPhaseStep() int { return UFOPhaseStep + g.loop }
+
+// fireballSpeed is the leftward fireball speed (screen px/tick) for the current loop.
+func (g *Game) fireballSpeed() int { return FireballSpeed + g.loop*FireballSpeedRamp }
 
 // --- small helpers --------------------------------------------------------
 
@@ -443,12 +690,50 @@ func compactFuels(s []fuel) []fuel {
 	return s[:n]
 }
 
-func compactExplosions(s []explosion, air, ground int) []explosion {
+func compactUFOs(s []ufo) []ufo {
+	n := 0
+	for _, v := range s {
+		if v.alive {
+			s[n] = v
+			n++
+		}
+	}
+	return s[:n]
+}
+
+func compactFireballs(s []fireball) []fireball {
+	n := 0
+	for _, v := range s {
+		if v.alive {
+			s[n] = v
+			n++
+		}
+	}
+	return s[:n]
+}
+
+func compactBases(s []base) []base {
+	n := 0
+	for _, v := range s {
+		if v.alive {
+			s[n] = v
+			n++
+		}
+	}
+	return s[:n]
+}
+
+func compactExplosions(s []explosion, air, ground, ufo int) []explosion {
 	n := 0
 	for _, e := range s {
-		max := air
-		if e.ground {
+		var max int
+		switch e.kind {
+		case explGround:
 			max = ground
+		case explUFO:
+			max = ufo
+		default:
+			max = air
 		}
 		if e.frame < max {
 			s[n] = e

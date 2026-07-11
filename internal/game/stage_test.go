@@ -57,6 +57,44 @@ func TestParseStageValid(t *testing.T) {
 	}
 }
 
+// TestParseStageM4Grammar exercises the M4 spawn types (ufo/fireball/base) and the
+// new y= param.
+func TestParseStageM4Grammar(t *testing.T) {
+	src := `200 0
+200 0
+200 0
+200 0
+0 ufo y=90
+1 fireball y=140
+2 ufo
+3 base
+`
+	st, err := ParseStage("m4.stg", []byte(src))
+	if err != nil {
+		t.Fatalf("ParseStage: %v", err)
+	}
+	sp := st.Spawns()
+	if len(sp) != 4 {
+		t.Fatalf("spawns = %d, want 4", len(sp))
+	}
+	if sp[0].Type != SpawnUFO || sp[0].Y != 90 {
+		t.Errorf("spawn[0] = %+v, want ufo y=90", sp[0])
+	}
+	if sp[1].Type != SpawnFireball || sp[1].Y != 140 {
+		t.Errorf("spawn[1] = %+v, want fireball y=140", sp[1])
+	}
+	if sp[2].Type != SpawnUFO || sp[2].Y != 0 {
+		t.Errorf("spawn[2] = %+v, want ufo default y", sp[2])
+	}
+	if sp[3].Type != SpawnBase {
+		t.Errorf("spawn[3] = %+v, want base", sp[3])
+	}
+	// Type round-trips through String().
+	if SpawnUFO.String() != "ufo" || SpawnFireball.String() != "fireball" || SpawnBase.String() != "base" {
+		t.Errorf("SpawnType.String mismatch: %s/%s/%s", SpawnUFO, SpawnFireball, SpawnBase)
+	}
+}
+
 func TestParseStageErrors(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -75,6 +113,10 @@ func TestParseStageErrors(t *testing.T) {
 		{"launch bad value", "200 0\n0 rocket launch=2\n", "launch must be 0 or 1"},
 		{"spawn out of range", "200 0\n5 rocket\n", "out of terrain range"},
 		{"single token", "200 0\nhello\n", "not an integer x"},
+		{"y on rocket", "200 0\n0 rocket y=40\n", "y only applies to ufo/fireball"},
+		{"y on base", "200 0\n0 base y=40\n", "y only applies to ufo/fireball"},
+		{"y out of range", "200 0\n0 ufo y=300\n", "y must be in"},
+		{"launch on ufo", "200 0\n0 ufo launch=1\n", "launch/trigger only apply to rockets"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

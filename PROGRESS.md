@@ -19,8 +19,8 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 | Sprite transcription | **done** | 376c982 | 27 sprites, all animations; contact sheet reviewed — UFO + base weakest, owner eyeball pass wanted (`framedump -contact`) |
 | M1 renderer | **done** | bee94e4 | internal/gfx (Frame, authentic 11-color palette from NOTES.md §2, .spr loader+blit, 3×5 debug font, PPM/hash, mock scene) + internal/term diff renderer (U+2580 half-block, precomputed 32×32 SGR, contiguous-run CUP, sync guards, single Write, **0 allocs/frame**). Golden-frame + zero-alloc + bench tests green (full 90µs/274KB, sparse 43µs/9KB). cmd/framedump tool; demo renders mock frame through the real pipeline. pty-verified end-to-end |
 | M2 ship | **done** | dcc111f | hold machine + collision + respawn table-tested; scroll verified 1px/2frames in headless run; ShipSpeed 1.5px/tick + hold timeouts flagged for owner feel QA |
-| M3 combat | in progress | — | stage loader + section1.stg + weapons/rockets/scoring |
-| M4 full game | not started | — | |
+| M3 combat | **done** | 3eef3d5 | stage loader, section1.stg, lasers/bombs/rockets/explosions, score table + extra life; headless combat verified |
+| M4 full game | in progress | — | sections 2-6, UFO/fireball/base, fuel system, mission loop |
 | M5 polish | not started | — | |
 | S1 AY core | not started | — | workstation thread |
 | S2 capture | not started | — | workstation thread; needs `roms/` |

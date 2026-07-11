@@ -31,7 +31,7 @@ func main() {
 	headless := flag.Int("headless", 0, "run N ticks of scripted input with no terminal, then dump a PPM + state summary")
 	script := flag.String("script", "", "headless input script: space-separated <key><ticks> tokens, key in U/D/L/R/Z/X/. (idle), e.g. \".30 R120 Z10 X5\"")
 	out := flag.String("o", "scramble_headless.ppm", "headless PPM output path ('-' = stdout binary, summary then goes to stderr)")
-	stage := flag.String("stage", "", "path to a .stg stage file (default: committed assets/stages/section1.stg)")
+	stage := flag.String("stage", "", "path to a single .stg stage file for isolated testing (default: the full six-section mission)")
 	flag.Parse()
 
 	if *headless > 0 {
@@ -105,6 +105,22 @@ func loadArt() (*game.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	ufo, err := one("ufo.spr")
+	if err != nil {
+		return nil, err
+	}
+	ufoBurst, err := frames("ufo_burst")
+	if err != nil {
+		return nil, err
+	}
+	fireball, err := frames("fireball")
+	if err != nil {
+		return nil, err
+	}
+	baseSpr, err := one("base.spr")
+	if err != nil {
+		return nil, err
+	}
 	return &game.Config{
 		Ship:          ship,
 		Rocket:        rocket,
@@ -114,12 +130,18 @@ func loadArt() (*game.Config, error) {
 		Bomb:          bomb,
 		ExplodeAir:    explAir,
 		ExplodeGround: explGround,
+		UFO:           ufo,
+		UFOBurst:      ufoBurst,
+		Fireball:      fireball,
+		Base:          baseSpr,
 	}, nil
 }
 
-// newGame wires a Game with the section-1 stage (terrain + spawns), the loaded
-// art, and a sink. stagePath "" loads the committed assets/stages/section1.stg;
-// if the stage can't be found it falls back to the M2 generator terrain.
+// newGame wires a Game with the loaded art and a sink. By default (stagePath "")
+// it loads the full six-section mission (assets/stages/section1..6.stg) as one
+// continuous, checkpointed run (M4). A non-empty stagePath instead loads that
+// single .stg for isolated testing (the -stage flag), with no mission wrapper. If
+// neither the mission nor a stage can be located it falls back to the M2 generator.
 func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
 	cfg, err := loadArt()
 	if err != nil {
@@ -127,11 +149,6 @@ func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
 	}
 	cfg.Sink = sink
 
-	if stagePath == "" {
-		if d := gfx.FindAssetDir("assets/stages"); d != "" {
-			stagePath = d + "/section1.stg"
-		}
-	}
 	if stagePath != "" {
 		st, serr := game.LoadStage(stagePath)
 		if serr != nil {
@@ -139,9 +156,20 @@ func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
 		}
 		cfg.Terrain = st
 		cfg.Spawns = st.Spawns()
-	} else {
-		cfg.Terrain = game.NewGenTerrain(0)
+		return game.New(*cfg), nil
 	}
+
+	if d := gfx.FindAssetDir("assets/stages"); d != "" {
+		m, merr := game.LoadMission(d)
+		if merr != nil {
+			return nil, fmt.Errorf("load mission: %w", merr)
+		}
+		cfg.Mission = m
+		cfg.Terrain = m.Terrain()
+		cfg.Spawns = m.Spawns()
+		return game.New(*cfg), nil
+	}
+	cfg.Terrain = game.NewGenTerrain(0)
 	return game.New(*cfg), nil
 }
 
@@ -274,7 +302,7 @@ func (l *loop) drawOverlay() {
 	if l.paused {
 		pauseTag = " PAUSED"
 	}
-	gfx.DrawText(f, 4, y, fmt.Sprintf("M3 FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
+	gfx.DrawText(f, 4, y, fmt.Sprintf("M4 FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
 	y += gfx.FontH + 2
 	gfx.DrawText(f, 4, y, "WASD/ARROWS MOVE  Z X FIRE  P PAUSE  TAB DEBUG  Q QUIT", gfx.Cyan)
 
