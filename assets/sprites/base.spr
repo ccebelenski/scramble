@@ -1,0 +1,14 @@
+# Main Base / mystery-base target (area 6). Green/yellow/magenta structure from
+# sprites_sheet.png mid band; matches the ledge target in section6_base.png. 800 pts.
+# base.spr  12x7
+@G=6
+@M=7
+@R=3
+@Y=5
+....GGYY....
+..GGYYYYYY..
+..GMMYMMYM..
+.GGMMYMMYMY.
+GGGGGGGYYYYY
+.RRMGYMYRR..
+.RR..GY..RR.

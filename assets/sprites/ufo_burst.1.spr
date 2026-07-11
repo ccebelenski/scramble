@@ -1,0 +1,16 @@
+# Saucer spinning/exploding star (sprites_sheet.png col-3 frames 2-4).
+# ufo_burst.1.spr  13x11
+@G=6
+@M=7
+@O=4
+..M.M.M.M.M..
+.M.GMOOMGM.M.
+M.GOMGGGMOG.M
+.GMGOOGGOGMG.
+.MOGGMGGMGGOM
+MMGOGGGGGGOGM
+.MOGGMGGMGGOM
+.GMGOOGGOGMG.
+M.GOMGGGMOG.M
+.M.GMOOMGM.M.
+..M.M.M.M.M..

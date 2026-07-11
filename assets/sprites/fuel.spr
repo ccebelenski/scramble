@@ -1,19 +1,20 @@
-# fuel.spr 16x16  placeholder — NOTES.md §3: dome/mushroom fuel tank on a base,
-# drawn green in play (recolors with terrain). Legend: default (G=green body,
-# W=white highlight, C=cyan base). '.' = transparent.
+# Fuel tank: domed mushroom body on splayed legs. sprites_sheet.png lower band
+# col-3, gray art recoloured GREEN (#1DC300, NOTES.md 3). Recolours with terrain.
+# fuel.spr  16x16
+@G=6
 .....GGGGGG.....
 ...GGGGGGGGGG...
 ..GGGGGGGGGGGG..
-.GGGGWWGGGGGGGG.
-.GGGWWGGGGGGGGG.
-GGGGGGGGGGGGGGGG
-GGGGGGGGGGGGGGGG
-GGGGGGGGGGGGGGGG
 .GGGGGGGGGGGGGG.
+GGGGGGGGGGGGGGGG
 ..GGGGGGGGGGGG..
-...GGGGGGGGGG...
-....CCCCCCCC....
-....C......C....
-....C......C....
-....C......C....
-....CCCCCCCC....
+GG...GGGGGG...GG
+.GGG........GGG.
+.GG...GGGG...GG.
+.GG...GGGG...GG.
+.G..GGGGGGGG..G.
+.G...GGGGGG...G.
+.G.....GG.....G.
+G......GG......G
+G......GG......G
+G......GG......G

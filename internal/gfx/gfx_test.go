@@ -198,7 +198,7 @@ func TestLoadPlaceholderSprites(t *testing.T) {
 // goldenMockHash is the committed golden hash of the M1 mock scene (DESIGN.md §9).
 // Regenerate with `go run ./cmd/framedump` after an intended art/palette-index
 // change, and eyeball the emitted PPM before updating this.
-const goldenMockHash = "b02e20ff377918e0b029364d460dd77cef4e1cbc1357d0a81e315e8fe52221c7"
+const goldenMockHash = "3c7f9c8938086d912071b5194fea0b7d6dbc2ddad7538f1e444e933e6918ec4b"
 
 func TestMockSceneGolden(t *testing.T) {
 	f, err := MockScene(spritesDir(t))

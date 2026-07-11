@@ -1,0 +1,7 @@
+# Player laser shot: short horizontal streak from the ship nose (fires right).
+# laser.spr  6x3
+@C=9
+@W=10
+CWWWWC
+WWWWWW
+CWWWWC

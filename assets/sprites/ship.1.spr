@@ -1,0 +1,20 @@
+# Player jet, pointing right. Transcribed from sprites_sheet.png col-1 (JAPAN
+# variant, cyan-leaning) per NOTES.md 3. USA variant leans orange/red. Silver
+# hull (W), red+cyan cockpit, magenta/red tail fin, orange/magenta exhaust left.
+# ship.1.spr  24x11
+@C=9
+@M=7
+@O=4
+@R=3
+@W=10
+...........MMM..........
+............WW..........
+.......W.....WW....CCWWW
+O.....OOMO...OWW.CRRWRRW
+..OOOOWOOOWOWWWWWWRRWRRW
+.M..OWOMOWOMMMWWWWWWWWWW
+...OMOOOOMWOWWWWWWCCWWWW
+........WOO..OWW.CRCRRWR
+...M.........WW....CCWWW
+............WW..........
+...........MMM..........

@@ -1,6 +1,7 @@
-# terrain.spr 8x8  placeholder — NOTES.md §3: 8x8 terrain tile (recolored per
-# section). Section-1 dominant is magenta over purple shading.
-# Legend: default (M=magenta surface, P=purple shading). '.' = transparent.
+# 8x8 terrain surface tile; recolours per section. Area-1 magenta over purple.
+# terrain.spr  8x8
+@M=7
+@P=8
 MMMMMMMM
 MMMMMMMM
 MMMMMMMM

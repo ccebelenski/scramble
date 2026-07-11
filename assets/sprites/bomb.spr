@@ -1,0 +1,8 @@
+# Player bomb (dropped, arcs). Small orange teardrop; max 2 on screen (NOTES 8).
+# bomb.spr  4x4
+@O=4
+@R=3
+.OO.
+ORRO
+ORRO
+.OO.

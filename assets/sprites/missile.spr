@@ -1,0 +1,9 @@
+# Small horizontal enemy missile / '50pt' icon (sprites_sheet.png col-4 frame 0):
+# cyan/white head, red dashed tail, travels horizontally.
+# missile.spr  12x3
+@C=9
+@R=3
+@W=10
+......C.WC..
+R.R.R.WWCCCC
+......C.WC..

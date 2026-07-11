@@ -1,0 +1,15 @@
+# Fireball/meteor (area 3): round magenta-red spotted orb, indestructible.
+# Look from section3_fireballs.png (pink/red spotted ball). Two spin frames.
+# fireball.0.spr  10x9
+@M=7
+@R=3
+@W=10
+...MMMM...
+..MRMMRM..
+.MMWMMMWM.
+MRMMMRMMRM
+MMRMMMMWMM
+MWMMMRMMMM
+.MMRMMMWM.
+..MMWMMM..
+...MMMM...
