@@ -1,26 +1,25 @@
-// Command scramble is, at milestone M0, a plumbing demo: it enters raw mode and
-// the alternate screen, runs the 60 Hz fixed-timestep game loop, echoes decoded
-// input events, posts test sound commands to the stub sink, shows an
-// FPS/frametime overlay, and tears the terminal down cleanly on every exit path.
-//
-// The overlay here uses plain fmt/ANSI writes. The real diff renderer is M1;
-// this file must not grow into it.
+// Command scramble is, at milestone M1, a renderer demo: it enters raw mode and
+// the alternate screen, runs the 60 Hz fixed-timestep game loop, and renders a
+// static composed mock Scramble frame (terrain, sprites, HUD row) through the
+// REAL pipeline — gfx.Frame framebuffer -> internal/term diff renderer -> a single
+// stdout Write per frame (DESIGN.md §4, §8). The FPS/frametime overlay and decoded
+// input echo are drawn into the framebuffer with the built-in debug font, and test
+// sound commands are still posted to the stub sink.
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
+	"github.com/ccebelenski/scramble/internal/gfx"
 	"github.com/ccebelenski/scramble/internal/snd"
 	"github.com/ccebelenski/scramble/internal/term"
 )
 
 const (
 	tickHz       = 60
-	maxEventLog  = 12
+	maxEventLog  = 8
 	soundRingLen = 16
 )
 
@@ -55,11 +54,24 @@ func run(t *term.Terminal) int {
 	sink := snd.NewStub(soundRingLen)
 	defer sink.Close()
 
+	// Build the static mock background once; each frame we copy it into a work
+	// frame and draw the live overlay on top. If the sprites can't be found the
+	// background is left blank (still a valid frame — the overlay renders).
+	bg := gfx.NewFrame()
+	if dir := gfx.FindAssetDir("assets/sprites"); dir != "" {
+		if scene, err := gfx.MockScene(dir); err == nil {
+			bg = scene
+		}
+	}
+
 	st := &demo{
 		out:      t.Out(),
 		sink:     sink,
-		buf:      bytes.NewBuffer(make([]byte, 0, 8192)),
+		renderer: term.NewRenderer(),
+		bg:       bg,
+		work:     gfx.NewFrame(),
 		lastTick: time.Now(),
+		tooSmall: false,
 	}
 
 	ticker := time.NewTicker(time.Second / tickHz)
@@ -68,7 +80,6 @@ func run(t *term.Terminal) int {
 	for {
 		select {
 		case <-ticker.C:
-			// Drain all input available this tick (non-blocking).
 			quit := false
 		drain:
 			for {
@@ -87,18 +98,23 @@ func run(t *term.Terminal) int {
 			st.frame(t)
 
 		case <-t.Resized():
-			// Handled lazily on the next tick via size check in frame().
+			// A resize invalidates the terminal contents: force a full redraw on
+			// the next frame (DESIGN.md §4.3).
+			st.renderer.Invalidate()
 		}
 	}
 }
 
-// demo holds the M0 demo state: recent input events, timing, and the stub sink.
+// demo holds the M1 demo state.
 type demo struct {
 	out      *os.File
 	sink     *snd.Stub
-	buf      *bytes.Buffer
+	renderer *term.Renderer
+	bg       *gfx.Frame
+	work     *gfx.Frame
 	events   []string
 	paused   bool
+	tooSmall bool
 	lastTick time.Time
 	fps      float64
 	frameNs  int64
@@ -111,6 +127,7 @@ func (d *demo) handle(ev term.Event) bool {
 		return true
 	case term.KeyPause:
 		d.paused = !d.paused
+		d.renderer.Invalidate() // unpause repaints (DESIGN.md §4.3)
 	case term.KeyLaser:
 		d.sink.Post(snd.Command(0x01)) // test: laser command byte
 	case term.KeyBomb:
@@ -121,20 +138,19 @@ func (d *demo) handle(ev term.Event) bool {
 }
 
 func (d *demo) logEvent(ev term.Event) {
-	line := fmt.Sprintf("%s  %s", time.Now().Format("15:04:05.000"), ev.Key)
+	line := fmt.Sprintf("%s %s", time.Now().Format("15:04:05.000"), ev.Key)
 	d.events = append(d.events, line)
 	if len(d.events) > maxEventLog {
 		d.events = d.events[len(d.events)-maxEventLog:]
 	}
 }
 
-// frame updates timing and renders the overlay in a single Write.
+// frame updates timing and renders one frame through the diff renderer.
 func (d *demo) frame(t *term.Terminal) {
 	start := time.Now()
 	dt := start.Sub(d.lastTick)
 	d.lastTick = start
 	if dt > 0 {
-		// Light smoothing of the measured tick interval.
 		inst := float64(time.Second) / float64(dt)
 		if d.fps == 0 {
 			d.fps = inst
@@ -146,47 +162,57 @@ func (d *demo) frame(t *term.Terminal) {
 	// Pause on a too-small terminal with the resize prompt (DESIGN.md §4.1).
 	if cols, rows, ok := t.SizeOK(); !ok {
 		_ = term.WriteResizePrompt(d.out, cols, rows)
+		d.tooSmall = true
 		return
 	}
+	if d.tooSmall {
+		// We were showing the plain-ANSI resize prompt; the framebuffer must be
+		// fully repainted now that we own the screen again.
+		d.tooSmall = false
+		d.renderer.Invalidate()
+	}
 
-	d.render()
+	// Compose: static background + live overlay, then diff-render in one Write.
+	copy(d.work.Pix, d.bg.Pix)
+	d.drawOverlay()
+	_, _ = d.renderer.RenderTo(d.out, d.work)
+
 	d.frameNs = time.Since(start).Nanoseconds()
 }
 
-func (d *demo) render() {
-	b := d.buf
-	b.Reset()
-	b.WriteString("\x1b[H\x1b[2J")
+// drawOverlay draws the FPS/frametime line, input-event echo, and sound-ring
+// debug text into the work framebuffer using the built-in font.
+func (d *demo) drawOverlay() {
+	f := d.work
+	y := 20
+	gfx.DrawText(f, 4, y, fmt.Sprintf("M1 FPS %5.1f  MS %5.2f  PAUSE %v",
+		d.fps, float64(d.frameNs)/1e6, d.paused), gfx.LavenderWhite)
+	y += gfx.FontH + 2
+	gfx.DrawText(f, 4, y, "WASD MOVE  Z LASER  X BOMB  P PAUSE  Q QUIT", gfx.Cyan)
 
-	writeLine(b, 1, "Terminal Scramble — M0 plumbing demo")
-	writeLine(b, 2, fmt.Sprintf("fps: %6.2f   frametime: %6.3f ms   pause: %v",
-		d.fps, float64(d.frameNs)/1e6, d.paused))
-	writeLine(b, 3, "keys: WASD / arrows = move   z = laser   x = bomb   p = pause   q / Ctrl-C = quit")
-
-	writeLine(b, 5, "input events (newest last):")
-	for i, ln := range d.events {
-		writeLine(b, 6+i, "  "+ln)
+	y += gfx.FontH + 4
+	gfx.DrawText(f, 4, y, "INPUT", gfx.Yellow)
+	for _, ln := range d.events {
+		y += gfx.FontH + 1
+		gfx.DrawText(f, 4, y, ln, gfx.LavenderWhite)
 	}
 
-	row := 6 + maxEventLog + 1
-	writeLine(b, row, fmt.Sprintf("sound stub ring (last %d, total posted %d):",
-		soundRingLen, d.sink.Total()))
-	writeLine(b, row+1, "  "+formatRing(d.sink.Recent()))
-
-	_, _ = d.out.Write(b.Bytes())
-}
-
-func writeLine(b *bytes.Buffer, row int, s string) {
-	fmt.Fprintf(b, "\x1b[%d;1H\x1b[K%s", row, s)
+	y += gfx.FontH + 4
+	gfx.DrawText(f, 4, y, fmt.Sprintf("SND POSTED %d", d.sink.Total()), gfx.Yellow)
+	y += gfx.FontH + 1
+	gfx.DrawText(f, 4, y, "RING "+formatRing(d.sink.Recent()), gfx.LavenderWhite)
 }
 
 func formatRing(cmds []snd.Command) string {
 	if len(cmds) == 0 {
-		return "(empty)"
+		return "EMPTY"
 	}
-	parts := make([]string, len(cmds))
+	s := ""
 	for i, c := range cmds {
-		parts[i] = fmt.Sprintf("0x%02X", byte(c))
+		if i > 0 {
+			s += " "
+		}
+		s += fmt.Sprintf("%02X", byte(c))
 	}
-	return strings.Join(parts, " ")
+	return s
 }

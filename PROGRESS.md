@@ -16,7 +16,7 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 |---|---|---|---|
 | Reference assets | **done** | — | NOTES.md: MAME-verified 224×256 ROT90 @60.606Hz, clocks confirmed, 11-color pixel-sampled palette, scoring, section order **corrected** (caves are §5 not §2 — DESIGN.md fixed), scroll ≈1px/2frames, bombs max 2. 15 reference images in git-ignored img/ incl. all six sections + sprite sheet. Unresolved: laser cap (est. 4), fuel drain/refill numbers — tune in M3/M4 |
 | M0 plumbing | **done** | 13ea487 | vet/test/race green; pty-verified teardown on quit/SIGTERM/panic |
-| M1 renderer | in progress | — | provisional palette pending reference NOTES.md |
+| M1 renderer | **done (uncommitted)** | — | internal/gfx (Frame, authentic 11-color palette from NOTES.md §2, .spr loader+blit, 3×5 debug font, PPM/hash, mock scene) + internal/term diff renderer (U+2580 half-block, precomputed 32×32 SGR, contiguous-run CUP, sync guards, single Write, **0 allocs/frame**). Golden-frame + zero-alloc + bench tests green (full 90µs/274KB, sparse 43µs/9KB). cmd/framedump tool; demo renders mock frame through the real pipeline. pty-verified end-to-end |
 | M2 ship | not started | — | feel-tuning constants need owner QA on real terminal |
 | M3 combat | not started | — | |
 | M4 full game | not started | — | |
@@ -38,3 +38,9 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 
 - **2026-07-11 (overnight, Fable orchestrating Opus agents):** repo at design
   state (`5a114c2`). Installed Go. Started reference-research and M0 agents.
+- **2026-07-11 (M1 renderer, Opus agent):** built internal/gfx + internal/term
+  diff renderer per DESIGN.md §4/§6.3/§8/§9. Adopted the authentic 11-color
+  palette from NOTES.md §2 (indices 0–10; 11–31 reserved). Zero-alloc per-frame
+  path guarded by testing.AllocsPerRun. Placeholder .spr sprites (ship/rocket/
+  fuel/terrain) + mock area-1 frame, golden hash committed in the gfx test.
+  Uncommitted per task instruction.
