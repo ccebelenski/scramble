@@ -29,10 +29,11 @@ const (
 	KeyDown
 	KeyLeft
 	KeyRight
-	KeyLaser // z
-	KeyBomb  // x
-	KeyPause // p
-	KeyQuit  // q or Ctrl-C
+	KeyLaser       // z
+	KeyBomb        // x
+	KeyPause       // p
+	KeyQuit        // q or Ctrl-C
+	KeyToggleDebug // Tab: toggle the FPS/debug overlay (DESIGN.md §8, M2)
 )
 
 // String renders a Key for the debug/event overlay.
@@ -54,6 +55,8 @@ func (k Key) String() string {
 		return "Pause(p)"
 	case KeyQuit:
 		return "Quit"
+	case KeyToggleDebug:
+		return "ToggleDebug(Tab)"
 	default:
 		return "None"
 	}
@@ -133,6 +136,8 @@ func (d *Decoder) feedGround(b byte) (Event, bool) {
 		return Event{KeyQuit}, true
 	case 0x03: // Ctrl-C (raw mode: no SIGINT, we see the byte)
 		return Event{KeyQuit}, true
+	case 0x09: // Tab: toggle debug overlay (DESIGN.md §8, M2)
+		return Event{KeyToggleDebug}, true
 	default:
 		return Event{}, false // ignore unrecognized bytes
 	}

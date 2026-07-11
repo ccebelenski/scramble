@@ -1,38 +1,50 @@
-// Command scramble is, at milestone M1, a renderer demo: it enters raw mode and
-// the alternate screen, runs the 60 Hz fixed-timestep game loop, and renders a
-// static composed mock Scramble frame (terrain, sprites, HUD row) through the
-// REAL pipeline — gfx.Frame framebuffer -> internal/term diff renderer -> a single
-// stdout Write per frame (DESIGN.md §4, §8). The FPS/frametime overlay and decoded
-// input echo are drawn into the framebuffer with the built-in debug font, and test
-// sound commands are still posted to the stub sink.
+// Command scramble is the game binary. At milestone M2 it runs the real 60 Hz
+// fixed-timestep simulation (internal/game) — scrolling area-1 test terrain, a
+// player ship with two-phase hold-to-move input, terrain collision, and the
+// death/respawn/lives loop — rendering each frame through the M1 pipeline
+// (gfx.Frame -> internal/term diff renderer -> one stdout Write). A Tab-toggleable
+// debug overlay shows FPS, the feel-critical hold state, and recent sound commands.
+//
+// The -headless flag runs N ticks of scripted input WITHOUT a terminal and dumps
+// the final frame as a PPM plus a state summary, so an orchestrator on a GUI-less
+// box can spot-check gameplay visually (DESIGN.md §8/§9).
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/ccebelenski/scramble/internal/game"
 	"github.com/ccebelenski/scramble/internal/gfx"
 	"github.com/ccebelenski/scramble/internal/snd"
 	"github.com/ccebelenski/scramble/internal/term"
 )
 
 const (
-	tickHz       = 60
-	maxEventLog  = 8
+	tickHz       = game.TickHz
 	soundRingLen = 16
 )
 
 func main() {
+	headless := flag.Int("headless", 0, "run N ticks of scripted input with no terminal, then dump a PPM + state summary")
+	script := flag.String("script", "", "headless input script: space-separated <key><ticks> tokens, key in U/D/L/R/Z/X/. (idle), e.g. \".30 R120 U40\"")
+	out := flag.String("o", "scramble_headless.ppm", "headless PPM output path ('-' = stdout binary, summary then goes to stderr)")
+	flag.Parse()
+
+	if *headless > 0 {
+		os.Exit(runHeadless(*headless, *script, *out))
+	}
+
 	t := term.New()
 	if err := t.Enter(); err != nil {
 		fmt.Fprintln(os.Stderr, "scramble:", err)
 		os.Exit(1)
 	}
 
-	// Guaranteed teardown on normal return AND on panic: restore the terminal
-	// first, then re-panic so the stack trace prints against a sane tty
-	// (DESIGN.md §3/§4.4). SIGINT/SIGTERM are handled inside internal/term.
+	// Guaranteed teardown on normal return AND on panic: restore the terminal first,
+	// then re-panic so the trace prints against a sane tty (DESIGN.md §3/§4.4).
 	exitCode := 0
 	defer func() {
 		t.Exit()
@@ -45,7 +57,30 @@ func main() {
 	exitCode = run(t)
 }
 
-// run drives the demo loop and returns the process exit code.
+// loadShip loads the player ship sprite; its dimensions drive movement/collision so
+// a missing sprite is fatal (never hardcode sizes — a parallel agent owns the art).
+func loadShip() (*gfx.Sprite, error) {
+	dir := gfx.FindAssetDir("assets/sprites")
+	if dir == "" {
+		return nil, fmt.Errorf("could not locate assets/sprites")
+	}
+	return gfx.LoadSprite(dir+"/ship.spr", gfx.DefaultLegend)
+}
+
+// newGame wires a Game with the generator terrain, the ship sprite, and a sink.
+func newGame(sink snd.Sink) (*game.Game, error) {
+	ship, err := loadShip()
+	if err != nil {
+		return nil, err
+	}
+	return game.New(game.Config{
+		Terrain: game.NewGenTerrain(0),
+		Ship:    ship,
+		Sink:    sink,
+	}), nil
+}
+
+// run drives the interactive game loop and returns the process exit code.
 func run(t *term.Terminal) int {
 	reader := term.NewReader(t.In())
 	reader.Start()
@@ -54,39 +89,48 @@ func run(t *term.Terminal) int {
 	sink := snd.NewStub(soundRingLen)
 	defer sink.Close()
 
-	// Build the static mock background once; each frame we copy it into a work
-	// frame and draw the live overlay on top. If the sprites can't be found the
-	// background is left blank (still a valid frame — the overlay renders).
-	bg := gfx.NewFrame()
-	if dir := gfx.FindAssetDir("assets/sprites"); dir != "" {
-		if scene, err := gfx.MockScene(dir); err == nil {
-			bg = scene
-		}
+	g, err := newGame(sink)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scramble:", err)
+		return 1
 	}
 
-	st := &demo{
+	st := &loop{
 		out:      t.Out(),
 		sink:     sink,
+		game:     g,
 		renderer: term.NewRenderer(),
-		bg:       bg,
 		work:     gfx.NewFrame(),
 		lastTick: time.Now(),
-		tooSmall: false,
+		debug:    true,
 	}
 
 	ticker := time.NewTicker(time.Second / tickHz)
 	defer ticker.Stop()
 
+	// One reusable per-tick event buffer (movement/fire events handed to the sim).
+	events := make([]term.Event, 0, 32)
+
 	for {
 		select {
 		case <-ticker.C:
+			events = events[:0]
 			quit := false
 		drain:
 			for {
 				select {
 				case ev := <-reader.Events():
-					if st.handle(ev) {
+					switch ev.Key {
+					case term.KeyQuit:
 						quit = true
+					case term.KeyPause:
+						st.paused = !st.paused
+						st.renderer.Invalidate()
+					case term.KeyToggleDebug:
+						st.debug = !st.debug
+						st.renderer.Invalidate()
+					default:
+						events = append(events, ev)
 					}
 				default:
 					break drain
@@ -95,112 +139,87 @@ func run(t *term.Terminal) int {
 			if quit {
 				return 0
 			}
+			if !st.paused {
+				g.Update(events)
+			}
 			st.frame(t)
 
 		case <-t.Resized():
-			// A resize invalidates the terminal contents: force a full redraw on
-			// the next frame (DESIGN.md §4.3).
 			st.renderer.Invalidate()
 		}
 	}
 }
 
-// demo holds the M1 demo state.
-type demo struct {
+// loop holds interactive-mode presentation state (the sim itself is in *game.Game).
+type loop struct {
 	out      *os.File
 	sink     *snd.Stub
+	game     *game.Game
 	renderer *term.Renderer
-	bg       *gfx.Frame
 	work     *gfx.Frame
-	events   []string
+
 	paused   bool
+	debug    bool
 	tooSmall bool
 	lastTick time.Time
 	fps      float64
 	frameNs  int64
 }
 
-// handle applies one input event; it returns true if the program should quit.
-func (d *demo) handle(ev term.Event) bool {
-	switch ev.Key {
-	case term.KeyQuit:
-		return true
-	case term.KeyPause:
-		d.paused = !d.paused
-		d.renderer.Invalidate() // unpause repaints (DESIGN.md §4.3)
-	case term.KeyLaser:
-		d.sink.Post(snd.Command(0x01)) // test: laser command byte
-	case term.KeyBomb:
-		d.sink.Post(snd.Command(0x04)) // test: bomb command byte
-	}
-	d.logEvent(ev)
-	return false
-}
-
-func (d *demo) logEvent(ev term.Event) {
-	line := fmt.Sprintf("%s %s", time.Now().Format("15:04:05.000"), ev.Key)
-	d.events = append(d.events, line)
-	if len(d.events) > maxEventLog {
-		d.events = d.events[len(d.events)-maxEventLog:]
-	}
-}
-
-// frame updates timing and renders one frame through the diff renderer.
-func (d *demo) frame(t *term.Terminal) {
+// frame renders one frame: the game playfield plus the optional debug overlay.
+func (l *loop) frame(t *term.Terminal) {
 	start := time.Now()
-	dt := start.Sub(d.lastTick)
-	d.lastTick = start
+	dt := start.Sub(l.lastTick)
+	l.lastTick = start
 	if dt > 0 {
 		inst := float64(time.Second) / float64(dt)
-		if d.fps == 0 {
-			d.fps = inst
+		if l.fps == 0 {
+			l.fps = inst
 		} else {
-			d.fps = d.fps*0.9 + inst*0.1
+			l.fps = l.fps*0.9 + inst*0.1
 		}
 	}
 
 	// Pause on a too-small terminal with the resize prompt (DESIGN.md §4.1).
 	if cols, rows, ok := t.SizeOK(); !ok {
-		_ = term.WriteResizePrompt(d.out, cols, rows)
-		d.tooSmall = true
+		_ = term.WriteResizePrompt(l.out, cols, rows)
+		l.tooSmall = true
 		return
 	}
-	if d.tooSmall {
-		// We were showing the plain-ANSI resize prompt; the framebuffer must be
-		// fully repainted now that we own the screen again.
-		d.tooSmall = false
-		d.renderer.Invalidate()
+	if l.tooSmall {
+		l.tooSmall = false
+		l.renderer.Invalidate()
 	}
 
-	// Compose: static background + live overlay, then diff-render in one Write.
-	copy(d.work.Pix, d.bg.Pix)
-	d.drawOverlay()
-	_, _ = d.renderer.RenderTo(d.out, d.work)
+	l.game.Draw(l.work)
+	if l.debug {
+		l.drawOverlay()
+	}
+	_, _ = l.renderer.RenderTo(l.out, l.work)
 
-	d.frameNs = time.Since(start).Nanoseconds()
+	l.frameNs = time.Since(start).Nanoseconds()
 }
 
-// drawOverlay draws the FPS/frametime line, input-event echo, and sound-ring
-// debug text into the work framebuffer using the built-in font.
-func (d *demo) drawOverlay() {
-	f := d.work
+// drawOverlay draws the FPS/frametime line, the hold-state/game debug lines, and
+// the recent sound-command ring using the built-in font (DESIGN.md §8).
+func (l *loop) drawOverlay() {
+	f := l.work
 	y := 20
-	gfx.DrawText(f, 4, y, fmt.Sprintf("M1 FPS %5.1f  MS %5.2f  PAUSE %v",
-		d.fps, float64(d.frameNs)/1e6, d.paused), gfx.LavenderWhite)
+	pauseTag := ""
+	if l.paused {
+		pauseTag = " PAUSED"
+	}
+	gfx.DrawText(f, 4, y, fmt.Sprintf("M2 FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
 	y += gfx.FontH + 2
-	gfx.DrawText(f, 4, y, "WASD MOVE  Z LASER  X BOMB  P PAUSE  Q QUIT", gfx.Cyan)
+	gfx.DrawText(f, 4, y, "WASD/ARROWS MOVE  Z X FIRE  P PAUSE  TAB DEBUG  Q QUIT", gfx.Cyan)
 
-	y += gfx.FontH + 4
-	gfx.DrawText(f, 4, y, "INPUT", gfx.Yellow)
-	for _, ln := range d.events {
-		y += gfx.FontH + 1
+	for _, ln := range l.game.DebugLines() {
+		y += gfx.FontH + 2
 		gfx.DrawText(f, 4, y, ln, gfx.LavenderWhite)
 	}
 
-	y += gfx.FontH + 4
-	gfx.DrawText(f, 4, y, fmt.Sprintf("SND POSTED %d", d.sink.Total()), gfx.Yellow)
-	y += gfx.FontH + 1
-	gfx.DrawText(f, 4, y, "RING "+formatRing(d.sink.Recent()), gfx.LavenderWhite)
+	y += gfx.FontH + 2
+	gfx.DrawText(f, 4, y, fmt.Sprintf("SND POSTED %d RING %s", l.sink.Total(), formatRing(l.sink.Recent())), gfx.Yellow)
 }
 
 func formatRing(cmds []snd.Command) string {
@@ -215,4 +234,135 @@ func formatRing(cmds []snd.Command) string {
 		s += fmt.Sprintf("%02X", byte(c))
 	}
 	return s
+}
+
+// runHeadless simulates n ticks of scripted input with no terminal, then writes the
+// final frame PPM and a state summary (DESIGN.md §8/§9 spot-check path).
+func runHeadless(n int, script, out string) int {
+	sink := snd.NewStub(soundRingLen)
+	g, err := newGame(sink)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scramble -headless:", err)
+		return 1
+	}
+
+	plan, err := parseScript(script)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scramble -headless: bad script:", err)
+		return 1
+	}
+	for i := 0; i < n; i++ {
+		g.Update(scriptEvents(plan, i))
+	}
+
+	f := gfx.NewFrame()
+	g.Draw(f)
+
+	summaryTo := os.Stdout
+	if out == "-" {
+		if err := gfx.WritePPM(os.Stdout, f); err != nil {
+			fmt.Fprintln(os.Stderr, "scramble -headless: write ppm:", err)
+			return 1
+		}
+		summaryTo = os.Stderr
+	} else {
+		if err := gfx.WritePPMFile(out, f); err != nil {
+			fmt.Fprintln(os.Stderr, "scramble -headless: write ppm:", err)
+			return 1
+		}
+	}
+
+	fmt.Fprintf(summaryTo, "scramble headless: %d ticks, script %q\n", n, script)
+	if out != "-" {
+		fmt.Fprintf(summaryTo, "ppm: %s (%dx%d)\n", out, gfx.PlayW, gfx.PlayH)
+	}
+	fmt.Fprintln(summaryTo, g.StateSummary())
+	fmt.Fprintf(summaryTo, "sound: posted=%d ring=%s\n", sink.Total(), formatRing(sink.Recent()))
+	for _, ln := range g.DebugLines() {
+		fmt.Fprintln(summaryTo, "  "+ln)
+	}
+	return 0
+}
+
+// scriptToken is one held segment of a headless input plan.
+type scriptToken struct {
+	key   term.Key // KeyNone for idle
+	ticks int
+}
+
+// parseScript parses space-separated <key><ticks> tokens, key one of
+// U/D/L/R/Z/X/. (dot = idle). e.g. ".30 R120 U40". A press of the token's key is
+// injected on EVERY tick of the segment (simulating OS autorepeat while held).
+func parseScript(s string) ([]scriptToken, error) {
+	var out []scriptToken
+	for _, tok := range fieldsSpace(s) {
+		if len(tok) < 2 {
+			return nil, fmt.Errorf("token %q too short", tok)
+		}
+		var k term.Key
+		switch tok[0] {
+		case 'U', 'u':
+			k = term.KeyUp
+		case 'D', 'd':
+			k = term.KeyDown
+		case 'L', 'l':
+			k = term.KeyLeft
+		case 'R', 'r':
+			k = term.KeyRight
+		case 'Z', 'z':
+			k = term.KeyLaser
+		case 'X', 'x':
+			k = term.KeyBomb
+		case '.':
+			k = term.KeyNone
+		default:
+			return nil, fmt.Errorf("unknown key %q in token %q", string(tok[0]), tok)
+		}
+		nn := 0
+		for _, c := range tok[1:] {
+			if c < '0' || c > '9' {
+				return nil, fmt.Errorf("bad tick count in token %q", tok)
+			}
+			nn = nn*10 + int(c-'0')
+		}
+		out = append(out, scriptToken{key: k, ticks: nn})
+	}
+	return out, nil
+}
+
+// scriptEvents returns the events to feed at tick i (0-based). A held movement/fire
+// key emits one event per tick within its segment; idle emits none.
+func scriptEvents(plan []scriptToken, i int) []term.Event {
+	acc := 0
+	for _, tk := range plan {
+		if i < acc+tk.ticks {
+			if tk.key == term.KeyNone {
+				return nil
+			}
+			return []term.Event{{Key: tk.key}}
+		}
+		acc += tk.ticks
+	}
+	return nil
+}
+
+// fieldsSpace splits on ASCII spaces, dropping empties (avoids importing strings for
+// one call and keeps the tokenizer explicit).
+func fieldsSpace(s string) []string {
+	var out []string
+	start := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == ' ' || s[i] == '\t' || s[i] == '\n' {
+			if start >= 0 {
+				out = append(out, s[start:i])
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, s[start:])
+	}
+	return out
 }

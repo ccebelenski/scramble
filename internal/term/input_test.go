@@ -35,6 +35,7 @@ func TestDecoderTable(t *testing.T) {
 		{"fire keys", []int{'z', 'x'}, []Key{KeyLaser, KeyBomb}},
 		{"meta keys", []int{'p', 'q'}, []Key{KeyPause, KeyQuit}},
 		{"ctrl-c", []int{0x03}, []Key{KeyQuit}},
+		{"tab toggles debug", []int{0x09}, []Key{KeyToggleDebug}},
 		{"arrow up", []int{esc, '[', 'A'}, []Key{KeyUp}},
 		{"arrow down", []int{esc, '[', 'B'}, []Key{KeyDown}},
 		{"arrow right", []int{esc, '[', 'C'}, []Key{KeyRight}},
