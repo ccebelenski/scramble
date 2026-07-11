@@ -4,6 +4,7 @@ go 1.23
 
 require (
 	github.com/ebitengine/oto/v3 v3.3.3
+	github.com/remogatto/z80 v0.0.0-20130613161616-82656d11c96b
 	golang.org/x/term v0.28.0
 )
 

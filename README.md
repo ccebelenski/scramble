@@ -140,6 +140,55 @@ uses `cmd/soundlog`, which runs the original sound-board ROM images from a
 git-ignored `roms/` directory you supply yourself. The repo ships no Konami
 content.
 
+`soundlog` is a headless simulation of the Scramble sound board (a Z80 running
+the sound ROM, the command latch + interrupt, the two AY-3-8910 register ports,
+and the counter-derived timer the program polls for tempo — `DESIGN.md` §7.1/
+§7.4). It **records** register writes with cycle-accurate timestamps rather than
+synthesising audio, so it builds and runs with no ALSA and no audio device.
+
+**ROM files** (parent `scramble` set, sound-CPU region — file names/sizes are
+derived from MAME's `ROM_START(scramble)` and are marked `[VALIDATE-ON-ROM]` in
+`internal/soundboard/board.go` until confirmed against a real dump):
+
+```
+roms/ot1.5c   2048 bytes   loads at 0x0000
+roms/ot2.5d   2048 bytes   loads at 0x0800
+roms/ot3.5e   2048 bytes   loads at 0x1000
+```
+
+```
+make soundlog                                                   # builds bin/soundlog (no audio libs)
+./bin/soundlog -roms roms/ -scan -ms 2000                       # list every command byte that makes AY activity
+./bin/soundlog -roms roms/ -cmd 0x04 -ms 4000 -o assets/effects/cmd04.ayl
+./bin/soundlog -roms roms/ -scan -ms 2000 -o-dir capture/       # scan and dump each active cmd to capture/
+```
+
+`-scan` sweeps all 256 command bytes (each for `-ms` milliseconds) and prints
+which produce register writes; it writes nothing unless `-o-dir` is given. A
+single `-cmd` capture goes to `-o` (or stdout). Output is the `.ayl` format
+above (`DESIGN.md` §7.3), round-trip compatible with `cmd/ayplay`.
+
+**Workstation capture workflow** (the S2 sound-thread task — needs `roms/`, and
+a real terminal + speakers for the by-ear gate):
+
+1. **Scan** to find the live command bytes: `soundlog -roms roms/ -scan -ms 2000`.
+2. **Capture** each active command to a file:
+   `soundlog -roms roms/ -cmd 0xNN -ms 4000 -o assets/effects/cmdNN.ayl`.
+3. **Audition** each with `ayplay` (`make ayplay-audio && ./bin/ayplay-audio
+   assets/effects/cmdNN.ayl`) and A/B against a longplay — this is the gate that
+   catches a wrong timer (everything would play at the wrong tempo).
+4. **Name** the effect (`cmd04` → `bomb-drop`) in the file's `# ...` header and,
+   for the driver, in `internal/snd/commands.go`; **commit** the `.ayl` files
+   (parameters, not code — `DESIGN.md` §10). ROMs never leave `roms/`.
+
+> The Konami-specific facts `soundlog` relies on (memory map, port numbers, ROM
+> load list, and especially the sound timer's bit pattern) were read from MAME's
+> Galaxian/Scramble driver and are all tagged `[VALIDATE-ON-ROM]` in
+> `internal/soundboard/board.go`. The synthetic-ROM test suite
+> (`internal/soundboard/board_test.go`) proves the harness plumbing end-to-end
+> without any ROM; the tagged facts still need confirming on the first real
+> capture run.
+
 ## More
 
 - **`DESIGN.md`** — the full approved specification (architecture, rendering,

@@ -22,8 +22,8 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 | M3 combat | **done** | 3eef3d5 | stage loader, section1.stg, lasers/bombs/rockets/explosions, score table + extra life; headless combat verified |
 | M4 full game | **done** | 49a85a7 | six sections stitched w/ per-section checkpoints, UFO/fireball/base, fuel drain/refill/empty-fall, mission loop + ramp; city & cave frames verified. Fuel constants [IMPL] — owner feel QA. Mystery popups skipped (no reference evidence; score_*.spr unused) |
 | M5 polish | **done** | 9f2e1ab | attract title/score-table cycle, ~/.scramble_hs, pause overlay, README rewritten. Optional -scale2/-color256 skipped. **GAME THREAD COMPLETE** |
-| S1 AY core | in progress | — | code written early on dev VM per DESIGN §8 spare-time clause; WAV render is the headless-verifiable path (no ALSA here — oto behind `-tags audio`); by-ear audition still gates on workstation |
-| S2 capture | not started | — | workstation thread; needs `roms/` |
+| S1 AY core | **done (code)** | cb7fa09 | full synth pipeline verified numerically (tones <1%, FFT scale + 6-voice chord); synthetic .ayl demos ready to audition; **by-ear QA on workstation pending**; oto playback needs `go build -tags audio` + libasound there |
+| S2 capture | in progress | — | harness code written on dev VM; plumbing verified via synthetic Z80 test ROM; Konami memory-map/timer facts marked [VALIDATE-ON-ROM] — real capture needs `roms/` on workstation |
 | S3 integration | not started | — | workstation thread |
 
 ## Known deferred items / owner QA list

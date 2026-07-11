@@ -3,14 +3,20 @@ GO      ?= go
 BIN     := bin
 PKGS    := ./...
 
-.PHONY: all build test vet race bench run framedump ayplay ayplay-audio clean tidy
+.PHONY: all build test vet race bench run framedump ayplay ayplay-audio soundlog clean tidy
 
 all: vet test build
 
-build: ayplay
+build: ayplay soundlog
 	@mkdir -p $(BIN)
 	$(GO) build -o $(BIN)/scramble ./cmd/scramble
 	$(GO) build -o $(BIN)/framedump ./cmd/framedump
+
+# soundlog: the S2 sound-capture harness (headless Z80 + AY recorders -> .ayl).
+# No audio device / ALSA needed; needs a git-ignored roms/ only at run time.
+soundlog:
+	@mkdir -p $(BIN)
+	$(GO) build -o $(BIN)/soundlog ./cmd/soundlog
 
 # ayplay: renders an .ayl register log to WAV (always builds; no audio device
 # needed). Real-time speaker playback requires the audio tag + oto system libs.
@@ -28,8 +34,14 @@ ayplay-audio:
 test:
 	$(GO) test $(PKGS)
 
+# internal/soundboard must implement github.com/remogatto/z80's MemoryAccessor
+# interface, whose mandated ReadByte/WriteByte(uint16) methods trip vet's
+# stdmethods heuristic (it expects io.ByteReader/Writer signatures). We can't
+# rename them without breaking the interface, so stdmethods is disabled for that
+# one package only; every other check runs everywhere.
 vet:
-	$(GO) vet $(PKGS)
+	$(GO) vet `$(GO) list $(PKGS) | grep -v /internal/soundboard`
+	$(GO) vet -stdmethods=false ./internal/soundboard/
 
 # Race-detector run of the whole suite.
 race:
