@@ -204,20 +204,25 @@ slot in later.
 
 ### 6.1 Structure
 
-Six scrolling **sections** forming one continuous mission (checkpointed):
+Six scrolling **sections** forming one continuous mission (checkpointed).
+Ordering corrected 2026-07-11 against the arcade (see
+`assets/reference/NOTES.md` §4, which is authoritative for gameplay facts):
 
-1. **Mountains** — rolling terrain; ground rockets, some launch as you approach.
-2. **Caverns** — floor *and* ceiling terrain; UFOs weave vertically.
-3. **Fireballs** — meteors stream right-to-left; terrain low; meteors are
-   invulnerable (dodge only).
-4. **City** — skyscraper skyline; rockets between buildings; tight gaps.
-5. **Tunnel** — narrow maze cavern; no enemies, pure piloting; fuel tanks scarce.
-6. **Base** — the target sits at the end; destroying it completes the mission,
-   which loops at higher difficulty.
+1. **Mountains** — rolling terrain, open sky; ground missiles rise to meet you.
+2. **Mountains + UFOs** — a weaving chain of green UFOs; ground missiles do
+   *not* fire here.
+3. **Fireballs** — indestructible fireballs stream right-to-left over mountain
+   terrain (dodge only); stay low in the valleys.
+4. **City** — skyscraper skyline; missile silos on/between buildings; tight gaps.
+5. **Caves** — narrow tunnel with floor *and* ceiling terrain; no enemies, pure
+   piloting; fuel tanks plentiful (last chance — the Base has none).
+6. **Base** — city-like buildings with the KONAMI sign; bomb the Main Base
+   target to complete the mission; a miss repeats the section. Completion loops
+   to section 1 at higher difficulty (faster fuel drain, faster enemies).
 
 Dying restarts at the current section's start (checkpoint). Fuel refills on death.
-Section boundaries, lengths, and difficulty ramp: **[TBV]** transcribe from
-longplay footage; encode in stage files, not code.
+Section boundaries, lengths: transcribe from longplay footage; encode in stage
+files, not code.
 
 ### 6.2 Entities and rules
 
@@ -226,10 +231,10 @@ longplay footage; encode in stage files, not code.
 | **Ship** | Free 4-way movement within left ~⅔ of screen; constant forward scroll | Collides with terrain, entities, and projectiles → death |
 | **Laser** | Horizontal, fast, from ship nose; max in flight: 4 **[TBV]** | Kills rockets/UFOs/base |
 | **Bomb** | Arc: initial forward velocity + gravity; max 2 in flight **[TBV]** | Kills ground targets, fuel tanks |
-| **Rocket** | Ground-based; some launch vertically when ship is near (trigger distance per-spawn from stage data) | In-flight rockets are the main threat |
+| **Rocket** | Ground-based; some launch vertically when ship is near (trigger distance per-spawn from stage data) | In-flight rockets are the main threat; sections 1 & 4 |
 | **Fuel tank** | Ground object; bombing it adds fuel | Also awards points |
 | **UFO** | Sinusoidal vertical weave while drifting with scroll | Section 2 |
-| **Meteor** | Streams leftward at fixed speed, indestructible | Section 3 |
+| **Fireball** | Streams leftward at fixed speed, indestructible | Section 3 (design formerly called these "meteors") |
 | **Base core** | Static target at section 6 end; hit → mission complete | |
 
 **Fuel:** depletes at a constant rate per tick (rate rises each loop); gauge in HUD;

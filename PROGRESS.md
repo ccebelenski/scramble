@@ -14,9 +14,9 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 
 | Milestone | Status | Commit | Notes |
 |---|---|---|---|
-| Reference assets | in progress | — | agent gathering sprite/palette/scoring reference → `assets/reference/` |
-| M0 plumbing | in progress | — | |
-| M1 renderer | not started | — | |
+| Reference assets | **done** | — | NOTES.md: MAME-verified 224×256 ROT90 @60.606Hz, clocks confirmed, 11-color pixel-sampled palette, scoring, section order **corrected** (caves are §5 not §2 — DESIGN.md fixed), scroll ≈1px/2frames, bombs max 2. 15 reference images in git-ignored img/ incl. all six sections + sprite sheet. Unresolved: laser cap (est. 4), fuel drain/refill numbers — tune in M3/M4 |
+| M0 plumbing | **done** | 13ea487 | vet/test/race green; pty-verified teardown on quit/SIGTERM/panic |
+| M1 renderer | in progress | — | provisional palette pending reference NOTES.md |
 | M2 ship | not started | — | feel-tuning constants need owner QA on real terminal |
 | M3 combat | not started | — | |
 | M4 full game | not started | — | |
