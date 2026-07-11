@@ -21,7 +21,7 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 | M2 ship | **done** | dcc111f | hold machine + collision + respawn table-tested; scroll verified 1px/2frames in headless run; ShipSpeed 1.5px/tick + hold timeouts flagged for owner feel QA |
 | M3 combat | **done** | 3eef3d5 | stage loader, section1.stg, lasers/bombs/rockets/explosions, score table + extra life; headless combat verified |
 | M4 full game | **done** | 49a85a7 | six sections stitched w/ per-section checkpoints, UFO/fireball/base, fuel drain/refill/empty-fall, mission loop + ramp; city & cave frames verified. Fuel constants [IMPL] — owner feel QA. Mystery popups skipped (no reference evidence; score_*.spr unused) |
-| M5 polish | in progress | — | title/attract, high-score persistence, pause, README |
+| M5 polish | **done** | 9f2e1ab | attract title/score-table cycle, ~/.scramble_hs, pause overlay, README rewritten. Optional -scale2/-color256 skipped. **GAME THREAD COMPLETE** |
 | S1 AY core | not started | — | workstation thread |
 | S2 capture | not started | — | workstation thread; needs `roms/` |
 | S3 integration | not started | — | workstation thread |
@@ -44,4 +44,27 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
   palette from NOTES.md §2 (indices 0–10; 11–31 reserved). Zero-alloc per-frame
   path guarded by testing.AllocsPerRun. Placeholder .spr sprites (ship/rocket/
   fuel/terrain) + mock area-1 frame, golden hash committed in the gfx test.
-  Uncommitted per task instruction.
+- **2026-07-11/12 (overnight continued):** sprite transcription (27 .spr) +
+  M2 (ship/scroll/collision) ran in parallel, then M3 (combat), M4 (full
+  six-section mission), M5 (attract/high-score/pause) sequentially — each
+  orchestrator-verified (vet + race tests re-run, headless PPM frames viewed,
+  pty smoke tests for interactive/too-small/quit paths) before its commit.
+  **Game thread M0–M5 complete at 9f2e1ab.** Every milestone's agent report
+  (constants chosen, deviations) is summarized in the git commit messages.
+
+## Next session starts here
+
+1. **Owner QA (needs a real terminal):** play it — `make build && ./bin/scramble`
+   at ≥224×129 cells. Feel-tune in internal/game/game.go + term/input.go:
+   ShipSpeedX/Y, HoldInitial/HoldRepeat, fuel drain/refill, rocket rise/trigger.
+   Eyeball sprites vs `go run ./cmd/framedump -contact sheet.ppm` (UFO + base
+   weakest). Check flicker/tearing, autorepeat feel (`xset r rate 200 40`).
+2. **Sound thread S1–S3** per DESIGN.md §8 (workstation, audio + ROMs):
+   S1 AY core + ayplay, S2 soundlog capture harness (needs roms/), S3 swap the
+   stub for the real driver. All game-side triggers already post commands —
+   see internal/snd/commands.go for the placeholder byte values; S2's capture
+   should produce the real mapping and the bytes can then be renamed/remapped
+   in that one file.
+3. Deferred nits: score_100/200/300.spr unused (mystery popups had no reference
+   evidence); optional -scale2 / -color256 flags unbuilt; scroll cadence not
+   ramped per loop (flagged tunable in M4 notes).
