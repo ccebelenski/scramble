@@ -3,14 +3,27 @@ GO      ?= go
 BIN     := bin
 PKGS    := ./...
 
-.PHONY: all build test vet race bench run framedump clean tidy
+.PHONY: all build test vet race bench run framedump ayplay ayplay-audio clean tidy
 
 all: vet test build
 
-build:
+build: ayplay
 	@mkdir -p $(BIN)
 	$(GO) build -o $(BIN)/scramble ./cmd/scramble
 	$(GO) build -o $(BIN)/framedump ./cmd/framedump
+
+# ayplay: renders an .ayl register log to WAV (always builds; no audio device
+# needed). Real-time speaker playback requires the audio tag + oto system libs.
+ayplay:
+	@mkdir -p $(BIN)
+	$(GO) build -o $(BIN)/ayplay ./cmd/ayplay
+
+# ayplay-audio: workstation build with live playback via ebitengine/oto v3.
+# Needs ALSA/PipeWire dev tooling (pkg-config + libasound). NOT buildable on the
+# headless dev VM — use `make ayplay` (WAV) there.
+ayplay-audio:
+	@mkdir -p $(BIN)
+	$(GO) build -tags audio -o $(BIN)/ayplay-audio ./cmd/ayplay
 
 test:
 	$(GO) test $(PKGS)

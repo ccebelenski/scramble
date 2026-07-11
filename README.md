@@ -99,12 +99,46 @@ The top score is persisted to **`~/.scramble_hs`** (a single plain-text decimal
 integer, with an XDG-respecting fallback if no home directory is available). It
 is shown live in the HUD and saved when beaten.
 
-## Sound ROMs
+## Sound
 
-Building and playing the *game* needs no ROMs. Regenerating the sound-effect
-data (`assets/effects/*.ayl`) uses `cmd/soundlog`, which runs the original
-sound-board ROM images from a git-ignored `roms/` directory you supply yourself.
-The repo ships no Konami content.
+The audio path emulates the two AY-3-8910 PSGs of the Scramble sound board
+(`internal/ay`, a behavioural port of the MIT-licensed
+[ayumi](https://github.com/true-grue/ayumi) core: same non-linear volume DAC,
+17-bit noise LFSR, and envelope shapes). Effects are stored as `.ayl` register
+logs — timestamped `time_us chip reg value` lines (`DESIGN.md` §7.3) — and
+rendered by `cmd/ayplay`.
+
+`ayplay` renders a script to a WAV file with **no audio device required**, which
+is how sound is verified on the headless dev VM:
+
+```
+make ayplay                                            # builds bin/ayplay (WAV-only)
+./bin/ayplay -wav out.wav assets/effects/synthetic/scale.ayl
+./bin/ayplay -wav out.wav -dur 3 file.ayl              # cap the render length
+```
+
+Output is 16-bit PCM, mono, 48 kHz. Hand-written demonstration scripts live in
+`assets/effects/synthetic/` (`scale`, `envelope`, `noise`, `two_chip`).
+
+**Live speaker playback** uses [ebitengine/oto](https://github.com/ebitengine/oto)
+and is compiled in only behind a build tag (it needs ALSA/PipeWire dev tooling,
+so it does not build on the headless VM):
+
+```
+make ayplay-audio                    # go build -tags audio ./cmd/ayplay
+./bin/ayplay-audio file.ayl          # plays through the default audio device
+```
+
+Without `-tags audio`, `ayplay` given no `-wav` explains that it can only render
+to WAV.
+
+### Sound ROMs
+
+Building and playing the *game* needs no ROMs. Regenerating the *captured*
+effect data (the eventual `assets/effects/*.ayl` from the real sound program)
+uses `cmd/soundlog`, which runs the original sound-board ROM images from a
+git-ignored `roms/` directory you supply yourself. The repo ships no Konami
+content.
 
 ## More
 

@@ -1,0 +1,25 @@
+# scramble name=noise synthetic=1 desc=noise-burst-explosion harness=hand-written v1
+# Explosion-ish noise bursts on chip 0 channel A: the noise generator gated into
+# the channel with a one-shot falling envelope so each burst decays like a boom.
+# Mixer R7 = 0x37: tone A off (bit0=1), noise A on (bit3=0), everything else off.
+# columns: time_us chip reg value
+0        0 7  0x37   # noise A on, tone A off
+0        0 8  0x10   # channel A: envelope mode (amplitude follows envelope)
+
+# Burst 1: deep rumble (max noise period) with a ~0.9s decay.
+0        0 6  0x1F   # noise period 31 (lowest pitch / coarsest)
+0        0 11 0xB0   # envelope period low  (EP = 0x18B0 = 6320 -> ~0.9s)
+0        0 12 0x18   # envelope period high
+0        0 13 0x00   # shape 0x0: \___ one-shot decay
+
+# Burst 2: sharper, higher-pitched noise with a faster decay.
+1200000  0 6  0x0A   # noise period 10 (brighter)
+1200000  0 11 0xE8   # EP = 0x0CE8 = 3304 -> ~0.47s
+1200000  0 12 0x0C
+1200000  0 13 0x00   # retrigger decay (writing R13 restarts the envelope)
+
+# Burst 3: back to a low boom.
+2200000  0 6  0x1C
+2200000  0 11 0xB0
+2200000  0 12 0x18
+2200000  0 13 0x00

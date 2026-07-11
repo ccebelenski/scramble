@@ -1,0 +1,55 @@
+# scramble name=scale synthetic=1 desc=C-major-scale-channelA harness=hand-written v1
+# An 8-note ascending C major scale (C4..C5) on chip 0, channel A, fixed volume.
+# Tone period = clock/(16*f), clock = 1789750 Hz. Each note lasts 500 ms with a
+# short volume-off gap so the notes articulate.
+# columns: time_us chip reg value
+0        0 7  0x3E   # mixer: tone A on (active-low bit0=0), all else off
+0        0 8  0x0F   # channel A full fixed volume
+
+# C4 261.63 Hz -> period 428 (0x1AC)
+0        0 0  0xAC
+0        0 1  0x01
+0        0 8  0x0F
+460000   0 8  0x00
+
+# D4 293.66 Hz -> period 381 (0x17D)
+500000   0 0  0x7D
+500000   0 1  0x01
+500000   0 8  0x0F
+960000   0 8  0x00
+
+# E4 329.63 Hz -> period 339 (0x153)
+1000000  0 0  0x53
+1000000  0 1  0x01
+1000000  0 8  0x0F
+1460000  0 8  0x00
+
+# F4 349.23 Hz -> period 320 (0x140)
+1500000  0 0  0x40
+1500000  0 1  0x01
+1500000  0 8  0x0F
+1960000  0 8  0x00
+
+# G4 392.00 Hz -> period 285 (0x11D)
+2000000  0 0  0x1D
+2000000  0 1  0x01
+2000000  0 8  0x0F
+2460000  0 8  0x00
+
+# A4 440.00 Hz -> period 254 (0x0FE)
+2500000  0 0  0xFE
+2500000  0 1  0x00
+2500000  0 8  0x0F
+2960000  0 8  0x00
+
+# B4 493.88 Hz -> period 227 (0x0E3)
+3000000  0 0  0xE3
+3000000  0 1  0x00
+3000000  0 8  0x0F
+3460000  0 8  0x00
+
+# C5 523.25 Hz -> period 214 (0x0D6)
+3500000  0 0  0xD6
+3500000  0 1  0x00
+3500000  0 8  0x0F
+3960000  0 8  0x00

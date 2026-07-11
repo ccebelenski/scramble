@@ -1,0 +1,27 @@
+# scramble name=envelope synthetic=1 desc=envelope-shape-sweep harness=hand-written v1
+# A steady carrier tone on chip 0 channel A whose amplitude is driven by the
+# hardware envelope generator (R8 bit4 = envelope mode). Exercises three shapes:
+#   0x0E triangle /\/\  (continuous), 0x08 sawtooth \\\\ (continuous),
+#   0x00 one-shot decay \___ .
+# Envelope step rate = (clock/8)/EP; a 32-step ramp takes 32*EP/(clock/8) s.
+# columns: time_us chip reg value
+0        0 7  0x3E   # tone A on, noise off
+0        0 0  0x64   # carrier period 100 (0x0064) ~ 1119 Hz
+0        0 1  0x00
+0        0 8  0x10   # channel A: envelope mode (amplitude follows envelope)
+0        0 11 0xAC   # envelope period low  (EP = 0x0DAC = 3500 -> ~0.5s ramp)
+0        0 12 0x0D   # envelope period high
+0        0 13 0x0E   # shape 0xE: /\/\ triangle, continuous
+
+# Switch to a repeating downward sawtooth after 2s.
+2000000  0 13 0x08   # shape 0x8: \\\\ continuous decay
+
+# Slow the envelope down and run a repeating attack ramp.
+3500000  0 11 0x58   # EP = 0x1B58 = 7000 -> ~1s ramp
+3500000  0 12 0x1B
+3500000  0 13 0x0C   # shape 0xC: //// continuous attack
+
+# One-shot decay to silence.
+5500000  0 11 0xD9   # EP = 0x15D9 = 5593 -> ~0.8s decay
+5500000  0 12 0x15
+5500000  0 13 0x00   # shape 0x0: \___ decay then hold at zero
