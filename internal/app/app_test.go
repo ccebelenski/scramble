@@ -19,12 +19,14 @@ type fakeSession struct {
 	updates int
 }
 
-func (f *fakeSession) Update(_ []term.Event) { f.updates++ }
-func (f *fakeSession) Draw(_ *gfx.Frame)      {}
-func (f *fakeSession) State() game.State      { return f.state }
-func (f *fakeSession) Score() int             { return f.score }
-func (f *fakeSession) SetHighScore(v int)     { f.high = v }
-func (f *fakeSession) DebugLines() []string   { return nil }
+func (f *fakeSession) Update(_ []term.Event)     { f.updates++ }
+func (f *fakeSession) Draw(_ *gfx.Frame)         {}
+func (f *fakeSession) DrawPlayfield(_ *gfx.Frame) {}
+func (f *fakeSession) HUDState() game.HUDState   { return game.HUDState{} }
+func (f *fakeSession) State() game.State         { return f.state }
+func (f *fakeSession) Score() int                { return f.score }
+func (f *fakeSession) SetHighScore(v int)        { f.high = v }
+func (f *fakeSession) DebugLines() []string      { return nil }
 
 func fire(k term.Key) []term.Event { return []term.Event{{Key: k}} }
 

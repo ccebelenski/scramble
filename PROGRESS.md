@@ -40,10 +40,11 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 | Finding | Status | Commit |
 |---|---|---|
 | Native-res impractical → auto-fit integer scaling (1:1/2:1/3:1, letterbox, floor 75×43) | **done** | b9fe0ef |
-| Ship moves in ~50px increments (HoldInitial=550ms tap quantum) → kitty keyboard protocol w/ runtime detection + retuned 150ms fallback + -hold-* flags | in progress | — |
+| Ship moves in ~50px increments (HoldInitial=550ms tap quantum) → kitty keyboard protocol w/ runtime detection + retuned 150ms fallback + -hold-* flags | **done** | 4572c41 |
 | Fuel tanks: laser-destructible + lethal on contact (arcade behavior) | **done** | da4e5df |
-| HUD font illegible at 2:1/3:1 → draw HUD post-scale (planned next, after input agent frees main.go) | queued | — |
-| Watch: cave fuel-tank placements (authored when tanks were harmless; now lethal) | owner re-check | — |
+| Graphics accuracy batch (owner's 6 per-stage screenshots, git-ignored img/stage*_owner.*): black sky, per-section terrain colors+brick textures, section list re-corrected (2=Cavern, 4=Great Wall, 5=Maze; spec 0a60b87), fuel tank resprite (red pylon/blue FUEL — green dome is actually the Base), boxed 1ST..BASE stage indicator, striped fuel gauge, lives icons/flags, mystery bases + score popups, post-scale HUD | in progress | — |
+| Watch: fuel-tank placements (authored when tanks were harmless; now lethal) | owner re-check | — |
+| Game too easy / enemies don't feel right (owner, deferred to a later round). Candidate knobs: RocketRiseSpeed + per-spawn triggers, rocket launch aggression/density, UFO weave pattern (plain sine now), FireballSpeed flat, spawn density in .stg files, difficulty ramp constants. Arcade rockets also fire more unpredictably — consider randomized launch within trigger window | **deferred — next QA round** | — |
 
 ## Session log
 

@@ -162,6 +162,12 @@ type Config struct {
 	Fireball []*gfx.Sprite
 	Base     *gfx.Sprite
 
+	// Mystery ground target + the floating 100/200/300 score-popup sprites shown
+	// when one is destroyed (stage_area1_owner.jpg). ScorePops is indexed 0..2 for
+	// 100/200/300; a nil Mystery disables mystery spawns.
+	Mystery   *gfx.Sprite
+	ScorePops [3]*gfx.Sprite
+
 	// Optional hold-timeout overrides in ticks (0 => derive from term.HoldInitial /
 	// term.HoldRepeat at TickHz). Tests set these to small values. Unused when
 	// RealReleases is set (the timeout fallback is off).
@@ -231,6 +237,8 @@ type Game struct {
 	ufos       []ufo
 	fireballs  []fireball
 	bases      []base
+	mysteries  []mystery
+	scorePops  []scorePop
 	lasers     []laser
 	bombs      []bomb
 	explosions []explosion
@@ -250,6 +258,8 @@ type Game struct {
 	sprUfoBurst   []*gfx.Sprite
 	sprFireball   []*gfx.Sprite
 	sprBase       *gfx.Sprite
+	sprMystery    *gfx.Sprite
+	sprScore      [3]*gfx.Sprite
 }
 
 // New builds a Game at a fresh checkpoint (StatePlaying, StartLives). Panics if the
@@ -292,6 +302,8 @@ func New(cfg Config) *Game {
 		sprUfoBurst:   cfg.UFOBurst,
 		sprFireball:   cfg.Fireball,
 		sprBase:       cfg.Base,
+		sprMystery:    cfg.Mystery,
+		sprScore:      cfg.ScorePops,
 	}
 	g.hold.RealReleases = cfg.RealReleases
 	g.reset()

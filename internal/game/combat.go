@@ -199,6 +199,7 @@ func (g *Game) updateCombat() {
 	g.updateUFOs()
 	g.updateFireballs()
 	g.updateBases()
+	g.updateMysteries()
 	g.updateLasers()
 	g.updateBombs()
 	g.updateExplosions()
@@ -273,6 +274,14 @@ func (g *Game) instantiate(sp Spawn) {
 		}
 		w, h := g.sprBase.W, g.sprBase.H
 		g.bases = append(g.bases, base{worldX: sp.X, y: floorY - h, w: w, h: h, alive: true})
+	case SpawnMystery:
+		if g.sprMystery == nil {
+			return
+		}
+		w, h := g.sprMystery.W, g.sprMystery.H
+		g.mysteries = append(g.mysteries, mystery{
+			worldX: sp.X, y: floorY - h, w: w, h: h, value: mysteryValue(sp.X), alive: true,
+		})
 	}
 }
 
@@ -410,6 +419,16 @@ func (g *Game) laserHitTargets(l *laser) bool {
 			return true
 		}
 	}
+	for j := range g.mysteries {
+		m := &g.mysteries[j]
+		if !m.alive {
+			continue
+		}
+		if aabb(l.x, l.y, l.w, l.h, m.worldX-g.cameraX, m.y, m.w, m.h) {
+			g.killMystery(m)
+			return true
+		}
+	}
 	return false
 }
 
@@ -489,6 +508,17 @@ func (g *Game) bombHitEntities(b *bomb, bx, by int) bool {
 		}
 		if aabb(bx, by, b.w, b.h, bs.worldX-g.cameraX, bs.y, bs.w, bs.h) {
 			g.killBase(bs)
+			b.alive = false
+			return true
+		}
+	}
+	for j := range g.mysteries {
+		m := &g.mysteries[j]
+		if !m.alive {
+			continue
+		}
+		if aabb(bx, by, b.w, b.h, m.worldX-g.cameraX, m.y, m.w, m.h) {
+			g.killMystery(m)
 			b.alive = false
 			return true
 		}
@@ -607,6 +637,12 @@ func (g *Game) shipHitHazard() bool {
 			return true
 		}
 	}
+	for i := range g.mysteries {
+		m := &g.mysteries[i]
+		if m.alive && aabb(px, py, g.shipW, g.shipH, m.worldX-g.cameraX, m.y, m.w, m.h) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -620,6 +656,8 @@ func (g *Game) compact() {
 	g.ufos = compactUFOs(g.ufos)
 	g.fireballs = compactFireballs(g.fireballs)
 	g.bases = compactBases(g.bases)
+	g.mysteries = compactMysteries(g.mysteries)
+	g.scorePops = compactScorePops(g.scorePops)
 	g.explosions = compactExplosions(g.explosions,
 		len(g.sprExplAir), len(g.sprExplGround), len(g.sprUfoBurst))
 }
@@ -632,6 +670,8 @@ func (g *Game) clearCombat() {
 	g.ufos = g.ufos[:0]
 	g.fireballs = g.fireballs[:0]
 	g.bases = g.bases[:0]
+	g.mysteries = g.mysteries[:0]
+	g.scorePops = g.scorePops[:0]
 	g.lasers = g.lasers[:0]
 	g.bombs = g.bombs[:0]
 	g.explosions = g.explosions[:0]

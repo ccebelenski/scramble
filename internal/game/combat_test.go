@@ -25,10 +25,12 @@ func combatCfg(terr Terrain, spawns []Spawn, sink snd.Sink) Config {
 		ExplodeAir:    []*gfx.Sprite{testSprite(16, 16), testSprite(16, 16), testSprite(16, 16), testSprite(16, 16)},
 		ExplodeGround: []*gfx.Sprite{testSprite(16, 16), testSprite(16, 16), testSprite(16, 16)},
 		// M4 entity art (dims match the committed sprites).
-		UFO:      testSprite(16, 10),
-		UFOBurst: []*gfx.Sprite{testSprite(13, 11), testSprite(13, 11)},
-		Fireball: []*gfx.Sprite{testSprite(10, 9), testSprite(10, 9)},
-		Base:     testSprite(12, 7),
+		UFO:       testSprite(16, 10),
+		UFOBurst:  []*gfx.Sprite{testSprite(13, 11), testSprite(13, 11)},
+		Fireball:  []*gfx.Sprite{testSprite(10, 9), testSprite(10, 9)},
+		Base:      testSprite(14, 9),
+		Mystery:   testSprite(12, 8),
+		ScorePops: [3]*gfx.Sprite{testSprite(11, 5), testSprite(11, 5), testSprite(11, 5)},
 	}
 }
 

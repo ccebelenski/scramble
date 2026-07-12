@@ -23,6 +23,7 @@ const (
 	SpawnUFO                       // "ufo":      weaving saucer (M4, section 2)
 	SpawnFireball                  // "fireball": leftward indestructible stream (M4, section 3)
 	SpawnBase                      // "base":     the Main Base target (M4, section 6)
+	SpawnMystery                   // "mystery":  bombable ground target, random 100/200/300
 )
 
 // String renders a SpawnType for error messages and debug dumps.
@@ -38,6 +39,8 @@ func (t SpawnType) String() string {
 		return "fireball"
 	case SpawnBase:
 		return "base"
+	case SpawnMystery:
+		return "mystery"
 	default:
 		return "?"
 	}
@@ -68,7 +71,12 @@ type Spawn struct {
 type Stage struct {
 	cols   [][2]int // per world column: {floorY, ceilY}
 	spawns []Spawn  // sorted ascending by X
+	appKey string   // terrain-appearance key from the `# meta appearance=` header
 }
+
+// Appearance returns the stage's terrain-appearance key (appearance.go / render);
+// "" or an unknown key renders as the mountain look.
+func (s *Stage) Appearance() string { return s.appKey }
 
 // ColumnAt returns the floor/ceiling for world column x, clamped to the stage
 // ends (before the start repeats column 0; past the end the last column repeats
@@ -117,6 +125,7 @@ func NewStage(cols [][2]int, spawns []Spawn) *Stage {
 func ParseStage(name string, data []byte) (*Stage, error) {
 	var cols [][2]int
 	var spawns []Spawn
+	appKey := ""
 
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 1024), 1<<20)
@@ -124,6 +133,19 @@ func ParseStage(name string, data []byte) (*Stage, error) {
 	for sc.Scan() {
 		lineNo++
 		line := sc.Bytes()
+		// `# meta key=val ...` header lines carry per-section metadata (currently
+		// the terrain-appearance key). They must be read before the comment strip
+		// below removes them.
+		if trimmed := bytes.TrimSpace(line); bytes.HasPrefix(trimmed, []byte("# meta ")) {
+			for _, kv := range bytes.Fields(trimmed[len("# meta "):]) {
+				if eq := bytes.IndexByte(kv, '='); eq > 0 {
+					if string(kv[:eq]) == "appearance" {
+						appKey = string(kv[eq+1:])
+					}
+				}
+			}
+			continue
+		}
 		if i := bytes.IndexByte(line, '#'); i >= 0 {
 			line = line[:i]
 		}
@@ -166,7 +188,9 @@ func ParseStage(name string, data []byte) (*Stage, error) {
 				name, sp.X, len(cols))
 		}
 	}
-	return NewStage(cols, spawns), nil
+	st := NewStage(cols, spawns)
+	st.appKey = appKey
+	return st, nil
 }
 
 func validateColumn(floorY, ceilY int) error {
@@ -202,8 +226,10 @@ func parseSpawnFields(fields [][]byte) (Spawn, error) {
 		sp.Type = SpawnFireball
 	case "base":
 		sp.Type = SpawnBase
+	case "mystery":
+		sp.Type = SpawnMystery
 	default:
-		return Spawn{}, fmt.Errorf("spawn at x=%d: unknown type %q (want rocket|fuel|ufo|fireball|base)", x, fields[1])
+		return Spawn{}, fmt.Errorf("spawn at x=%d: unknown type %q (want rocket|fuel|ufo|fireball|base|mystery)", x, fields[1])
 	}
 
 	for _, kv := range fields[2:] {

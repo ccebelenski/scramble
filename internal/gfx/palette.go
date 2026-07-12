@@ -27,6 +27,13 @@ const (
 	Purple        uint8 = 8  // #8500D9 terrain shading, city buildings
 	Cyan          uint8 = 9  // #00C3D9 HUD 1UP/HIGH SCORE, ship accents, cave walls
 	LavenderWhite uint8 = 10 // #C3C3D9 ship hull, stars, white text/digits
+
+	// Extended entries added 2026-07-12 for the graphics-accuracy overhaul,
+	// pixel-sampled from the owner's per-stage arcade screenshots
+	// (assets/reference/img/stage*_owner.png). These fill the brick/pattern
+	// textures of sections 4-6 and the Main Base dome; see the RGBs below.
+	BrickDark uint8 = 11 // #700000 stage-4 Great Wall darker brick / mortar (dominant)
+	Amber     uint8 = 12 // #E08F00 stage-6 accents + Main Base dome body
 )
 
 // Palette maps index -> RGB. Values are the authentic hardware colours from
@@ -45,7 +52,9 @@ var Palette = [PaletteSize]RGB{
 	Purple:        {133, 0, 217},
 	Cyan:          {0, 195, 217},
 	LavenderWhite: {195, 195, 217},
-	// 11..31 remain {0,0,0}.
+	BrickDark:     {112, 0, 0},   // #700000
+	Amber:         {224, 143, 0}, // #E08F00
+	// 13..31 remain {0,0,0}.
 }
 
 // Semantic aliases for game/art/test code — they read as intent while resolving
@@ -74,4 +83,6 @@ var DefaultLegend = map[byte]uint8{
 	'C': Cyan,
 	'B': Blue,
 	'N': DeepNavy,
+	'K': BrickDark, // darK red brick
+	'A': Amber,
 }

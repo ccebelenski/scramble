@@ -6,12 +6,12 @@ import "fmt"
 // NOTES.md §4 — the CORRECTED order: caves are §5, not §2). Used for the HUD
 // section indicator and debug overlay.
 var SectionNames = []string{
-	"MOUNTAINS", // 1 — rolling mountains, rising missiles (M3 section1.stg)
-	"UFOS",      // 2 — mountains + weaving UFO chain, no firing rockets
-	"FIREBALLS", // 3 — low terrain, indestructible fireball stream
-	"CITY",      // 4 — skyscraper skyline, missile silos
-	"CAVES",     // 5 — floor+ceiling tunnel, no enemies, plentiful fuel
-	"BASE",      // 6 — city-like, the Main Base target; no fuel
+	"MOUNTAIN",   // 1 — rolling blue terrain, yellow rim, rising missiles
+	"CAVERN",     // 2 — floor+ceiling cave, wide mouth, UFOs + rockets + fuel
+	"FIREBALLS",  // 3 — red terrain, light rim, indestructible fireball stream
+	"GREAT WALL", // 4 — brick battlement columns, crenellated tops, rockets on tops
+	"MAZE",       // 5 — right-angle brick corridors, no enemies, plentiful fuel
+	"BASE",       // 6 — blue/yellow brick towers, the Main Base dome; no fuel
 }
 
 // sectionFiles are the .stg filenames, in order, that make up the full mission.
@@ -27,9 +27,10 @@ var sectionFiles = []string{
 // each section begins (the per-section checkpoints, §6.1). The last section's
 // terrain trails off via Stage.ColumnAt clamping.
 type Mission struct {
-	stage  *Stage // combined terrain + offset spawns (implements Terrain)
-	starts []int  // world-x where each section begins (len == number of sections)
-	names  []string
+	stage   *Stage   // combined terrain + offset spawns (implements Terrain)
+	starts  []int    // world-x where each section begins (len == number of sections)
+	names   []string
+	appKeys []string // per-section terrain-appearance key (from each .stg header)
 }
 
 // NewMission stitches the given per-section stages into one continuous mission.
@@ -40,9 +41,11 @@ func NewMission(stages []*Stage, names []string) *Mission {
 	var cols [][2]int
 	var spawns []Spawn
 	starts := make([]int, 0, len(stages))
+	appKeys := make([]string, 0, len(stages))
 	off := 0
 	for _, st := range stages {
 		starts = append(starts, off)
+		appKeys = append(appKeys, st.appKey)
 		cols = append(cols, st.cols...)
 		for _, sp := range st.Spawns() {
 			sp.X += off
@@ -50,7 +53,7 @@ func NewMission(stages []*Stage, names []string) *Mission {
 		}
 		off += st.Len()
 	}
-	return &Mission{stage: NewStage(cols, spawns), starts: starts, names: names}
+	return &Mission{stage: NewStage(cols, spawns), starts: starts, names: names, appKeys: appKeys}
 }
 
 // LoadMission loads section1.stg..section6.stg from dir and stitches them into a
@@ -90,6 +93,16 @@ func (m *Mission) SectionName(i int) string {
 
 // TotalLen is the mission length in world columns.
 func (m *Mission) TotalLen() int { return m.stage.Len() }
+
+// AppearanceAt returns the terrain-appearance key of the section containing world
+// column x (appearance.go / render.go). Total for any x >= 0.
+func (m *Mission) AppearanceAt(x int) string {
+	i := m.SectionAt(x)
+	if i >= 0 && i < len(m.appKeys) {
+		return m.appKeys[i]
+	}
+	return ""
+}
 
 // SectionAt returns the section index containing world column x (the last section
 // whose start is <= x). Total for any x >= 0.

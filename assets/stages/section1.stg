@@ -1,3 +1,4 @@
+# meta appearance=mountain
 # section1.stg  Area 1 - Mountains (DESIGN.md 6.1/6.4, NOTES.md 4)
 # Rolling magenta mountains under open sky (ceilY=0) with a few sudden
 # spikes, transcribed by eye from assets/reference/img/section1_mountains.png.
@@ -2022,3 +2023,8 @@
 1540 rocket launch=1 trigger=100
 1760 rocket
 1840 fuel
+
+# mystery ground targets (100/200/300 popups) — owner stage_area1_owner.jpg
+420 mystery
+960 mystery
+1600 mystery

@@ -1,20 +1,24 @@
-# Fuel tank: domed mushroom body on splayed legs. sprites_sheet.png lower band
-# col-3, gray art recoloured GREEN (#1DC300, NOTES.md 3). Recolours with terrain.
+# Fuel tank (CORRECTED 2026-07-12): a red trestle pylon carrying a blue oval with
+# yellow "FUEL" lettering. The old green mushroom was WRONG — that shape is the
+# Main Base (see base.spr). Transcribed from stage_area1_owner.jpg / stage2/3_owner
+# (the blue "FUEL" pod on red legs). Recolours with terrain like all ground art.
 # fuel.spr  16x16
-@G=6
-.....GGGGGG.....
-...GGGGGGGGGG...
-..GGGGGGGGGGGG..
-.GGGGGGGGGGGGGG.
-GGGGGGGGGGGGGGGG
-..GGGGGGGGGGGG..
-GG...GGGGGG...GG
-.GGG........GGG.
-.GG...GGGG...GG.
-.GG...GGGG...GG.
-.G..GGGGGGGG..G.
-.G...GGGGGG...G.
-.G.....GG.....G.
-G......GG......G
-G......GG......G
-G......GG......G
+@B=2
+@Y=5
+@R=3
+...BBBBBBBBBB...
+.BBBBBBBBBBBBBB.
+BYYYBYBYBYYYBYBB
+BYYBBYBYBYYBBYBB
+BYBBBYYYBYYYBYYY
+.BBBBBBBBBBBBBB.
+...BBBBBBBBBB...
+......RRRR......
+......R..R......
+.....R....R.....
+.....RRRRRR.....
+....R......R....
+....R......R....
+...RRRRRRRRRR...
+...R........R...
+..RR........RR..

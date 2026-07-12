@@ -1,0 +1,14 @@
+# Mystery ground target (2026-07-12): a spiky green/magenta orb bombable for a
+# random 100/200/300 (stage_area1_owner.jpg shows the "100"/"300" popups around it).
+# mystery.spr  12x8
+@G=6
+@M=7
+@Y=5
+...M.M.M....
+..MMGGMMGM..
+.MGGGGGGGGM.
+MGGGYYGGGGGM
+MGGGGGGGGGGM
+.MGGGGGGGGM.
+..M.MM.M.M..
+....GGGG....

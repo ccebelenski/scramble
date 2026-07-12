@@ -159,6 +159,22 @@ func loadArt() (*game.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	mystery, err := one("mystery.spr")
+	if err != nil {
+		return nil, err
+	}
+	score100, err := one("score_100.spr")
+	if err != nil {
+		return nil, err
+	}
+	score200, err := one("score_200.spr")
+	if err != nil {
+		return nil, err
+	}
+	score300, err := one("score_300.spr")
+	if err != nil {
+		return nil, err
+	}
 	return &game.Config{
 		Ship:          ship,
 		Rocket:        rocket,
@@ -172,6 +188,8 @@ func loadArt() (*game.Config, error) {
 		UFOBurst:      ufoBurst,
 		Fireball:      fireball,
 		Base:          baseSpr,
+		Mystery:       mystery,
+		ScorePops:     [3]*gfx.Sprite{score100, score200, score300},
 	}, nil
 }
 
@@ -418,17 +436,23 @@ func (l *loop) frame(t *term.Terminal) {
 		return
 	}
 
-	l.app.Draw(l.work)
+	// Draw the playfield only (no HUD) into the native frame, then downscale, then
+	// draw the HUD into the FINAL buffer at 1:1 so its text stays cell-sharp at
+	// 2:1/3:1 (DESIGN.md §4.1 revised; game.DrawHUDBuf). At 1:1 the native buffer
+	// is the final buffer, so the HUD is drawn straight into it.
+	l.app.DrawPlayfield(l.work)
 	if l.debug && l.app.Mode() == app.ModePlaying {
 		l.drawOverlay()
 	}
-	// At 1:1 the native framebuffer renders directly; at 2:1/3:1 it is downscaled
-	// (majority vote) into the reused buffer first. The renderer letterboxes either.
-	if l.down == nil {
-		_, _ = l.renderer.RenderTo(l.out, l.work)
-	} else {
-		_, _ = l.renderer.RenderToBuf(l.out, l.down.Scale(l.work))
+	buf, bw, bh := l.work.Pix, gfx.PlayW, gfx.PlayH
+	if l.down != nil {
+		buf = l.down.Scale(l.work)
+		bw, bh = l.down.W(), l.down.H()
 	}
+	if st, ok := l.app.HUDState(); ok && l.app.HasHUD() {
+		game.DrawHUDBuf(buf, bw, bh, st)
+	}
+	_, _ = l.renderer.RenderToBuf(l.out, buf)
 
 	l.frameNs = time.Since(start).Nanoseconds()
 }

@@ -1,3 +1,4 @@
+# meta appearance=fireballs
 # section3.stg  Area 3 - Fireballs (NOTES.md 4)
 # Dark sky over LOW rolling terrain; indestructible fireballs stream right-to-
 # left faster than the scroll (dodge only, 0 pts). Fuel on the valley floors.
@@ -835,3 +836,7 @@
 260 rocket
 460 rocket
 620 rocket
+
+# mystery ground targets among the fireballs
+320 mystery
+600 mystery

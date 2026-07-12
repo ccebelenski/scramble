@@ -48,6 +48,11 @@ func (m Mode) String() string {
 type Session interface {
 	Update(events []term.Event)
 	Draw(f *gfx.Frame)
+	// DrawPlayfield draws the game without its HUD, so the presenter can draw the
+	// HUD post-downscale for cell-sharp text (DESIGN.md §4.1 revised).
+	DrawPlayfield(f *gfx.Frame)
+	// HUDState is the flattened HUD view painted post-scale via game.DrawHUDBuf.
+	HUDState() game.HUDState
 	State() game.State
 	Score() int
 	SetHighScore(int)
@@ -257,6 +262,41 @@ func (a *App) Draw(f *gfx.Frame) {
 	case ModeGameOver:
 		a.sess.Draw(f)
 	}
+}
+
+// DrawPlayfield renders the current screen WITHOUT the game HUD, for the
+// post-scale HUD path (cmd/scramble). In attract it draws the full attract screen
+// (which has no separate HUD); in playing/game-over it draws only the playfield
+// (plus the pause overlay). The caller draws the HUD afterwards via HUDState when
+// HasHUD reports true.
+func (a *App) DrawPlayfield(f *gfx.Frame) {
+	switch a.mode {
+	case ModeAttract:
+		if a.screen == attract.ScreenTitle {
+			attract.DrawTitle(f, a.high, a.tick)
+		} else {
+			attract.DrawScoreTable(f, a.cfg.Art, a.high, a.tick)
+		}
+	case ModePlaying:
+		a.sess.DrawPlayfield(f)
+		if a.paused {
+			attract.DrawPauseOverlay(f)
+		}
+	case ModeGameOver:
+		a.sess.DrawPlayfield(f)
+	}
+}
+
+// HasHUD reports whether the current mode has a game HUD to draw post-scale.
+func (a *App) HasHUD() bool { return a.mode == ModePlaying || a.mode == ModeGameOver }
+
+// HUDState returns the running game's HUD snapshot (and true), or a zero state
+// (and false) when no game is active.
+func (a *App) HUDState() (game.HUDState, bool) {
+	if a.sess == nil {
+		return game.HUDState{}, false
+	}
+	return a.sess.HUDState(), true
 }
 
 // TakeRedraw returns whether a full redraw is pending and clears the flag. The

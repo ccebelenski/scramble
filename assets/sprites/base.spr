@@ -1,14 +1,16 @@
-# Main Base / mystery-base target (area 6). Green/yellow/magenta structure from
-# sprites_sheet.png mid band; matches the ledge target in section6_base.png. 800 pts.
-# base.spr  12x7
+# Main Base target (CORRECTED 2026-07-12): the green/yellow DOME on the right ledge
+# of the Base stage (stage6_owner.png). Bomb it to complete the mission (800 pts).
+# Previously this file held a small magenta structure; the dome is the correct
+# end-of-mission target. Also used as the score-table icon.
+# base.spr  14x9
 @G=6
-@M=7
-@R=3
 @Y=5
-....GGYY....
-..GGYYYYYY..
-..GMMYMMYM..
-.GGMMYMMYMY.
-GGGGGGGYYYYY
-.RRMGYMYRR..
-.RR..GY..RR.
+....YYYYYY....
+..YYGGGGGGYY..
+.YGGGGGGGGGGY.
+YGGGGGGGGGGGGY
+YGGYYYYYYYYGGY
+YGGGGGGGGGGGGY
+.GGGGGGGGGGGG.
+.YYGGGGGGGGYY.
+..YY......YY..

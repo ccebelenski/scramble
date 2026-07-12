@@ -41,8 +41,9 @@ var wantSpriteDims = map[string][2]int{
 	"explode_ground.0.spr": {16, 16},
 	"explode_ground.1.spr": {16, 16},
 	"explode_ground.2.spr": {16, 16},
-	// Main Base target and mystery-score popups.
-	"base.spr":      {12, 7},
+	// Main Base target (green/yellow dome), mystery ground target, score popups.
+	"base.spr":      {14, 9},
+	"mystery.spr":   {12, 8},
 	"score_100.spr": {11, 5},
 	"score_200.spr": {11, 5},
 	"score_300.spr": {11, 5},
