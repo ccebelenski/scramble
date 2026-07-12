@@ -251,6 +251,7 @@ type Game struct {
 	kills      int  // destroyed targets this game (debug/summary)
 	baseKilled bool // set by killBase; consumed by updatePlaying -> mission complete
 	baseMissed bool // set when a live base scrolls off; consumed -> section repeat
+	laserCooldown int // ticks until the next laser may fire (LaserCooldownTicks)
 
 	// Combat art (dims + pixels). See Config.
 	sprRocket     *gfx.Sprite

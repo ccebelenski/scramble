@@ -23,7 +23,16 @@ const (
 	// area-1 ground (~100 px below) in ~80 ticks while drifting ~60 px forward —
 	// a readable lob that the scrolling terrain slides back under.
 	BombVX0     fx = 192 // 0.75 px/tick initial forward velocity
-	BombGravity fx = 8   // ~0.031 px/tick² downward acceleration
+	// BombGravity retuned 2026-07-12 (owner QA): 8 (~0.031 px/t²) gave a floaty
+	// 1-1.5s hang with a huge forward lead requirement — the arcade bomb drops
+	// briskly. 16 (~0.0625 px/t²) halves the hang (~35 ticks from ledge height).
+	BombGravity fx = 16
+
+	// LaserCooldownTicks: minimum ticks between shots. The arcade meters fire
+	// (~7-8 shots/s observed in longplays, evenly spaced even when mashed) —
+	// event-per-shot firing let kitty-mode key repeat spray as fast as the
+	// in-flight cap allowed. 8 ticks = 7.5/s, uniform across input modes.
+	LaserCooldownTicks = 8
 
 	// RocketRiseSpeed: launched-missile climb in 8.8 px/tick. [IMPL] 1.0 px/tick
 	// — slower than the ship's 1.5 so a triggered missile is dodgeable but a real
@@ -156,9 +165,10 @@ type explosion struct {
 // available (dims come from the sprite, never hardcoded). Posts CmdLaser only on
 // an actual shot.
 func (g *Game) fireLaser() {
-	if g.sprLaser == nil || len(g.lasers) >= MaxLasers {
+	if g.sprLaser == nil || len(g.lasers) >= MaxLasers || g.laserCooldown > 0 {
 		return
 	}
+	g.laserCooldown = LaserCooldownTicks
 	px, py := g.ShipPx()
 	g.lasers = append(g.lasers, laser{
 		x:     px + g.shipW,
@@ -194,6 +204,9 @@ func (g *Game) dropBomb() {
 // projectile/entity collisions, advances explosions, and compacts the dead. It
 // runs entirely in integer/fixed-point math for deterministic replays.
 func (g *Game) updateCombat() {
+	if g.laserCooldown > 0 {
+		g.laserCooldown--
+	}
 	g.activateSpawns()
 	g.updateRockets()
 	g.updateUFOs()
@@ -665,6 +678,7 @@ func (g *Game) compact() {
 // clearCombat drops all live combat state (used on respawn/reset so nothing
 // carries across a life or a fresh game).
 func (g *Game) clearCombat() {
+	g.laserCooldown = 0
 	g.rockets = g.rockets[:0]
 	g.fuels = g.fuels[:0]
 	g.ufos = g.ufos[:0]

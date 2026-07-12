@@ -50,14 +50,43 @@ func countCmd(sink *snd.Stub, want snd.Command) int {
 	return n
 }
 
+func TestLaserCooldownMetersFire(t *testing.T) {
+	g := New(combatCfg(skyTerrain(), nil, nil))
+	// Hold fire for 30 ticks: shots land only every LaserCooldownTicks
+	// (arcade-metered ~7.5/s), regardless of event rate.
+	fired := 0
+	last := uint64(0)
+	sink := snd.NewStub(64)
+	g.sink = sink
+	for i := 0; i < 30; i++ {
+		g.Update(laserEv())
+		if sink.Total() > last {
+			fired++
+			last = sink.Total()
+		}
+	}
+	want := 30/LaserCooldownTicks + 1 // shots at ticks 0,8,16,24
+	if fired != want {
+		t.Errorf("shots in 30 held ticks = %d, want %d (cooldown %d)", fired, want, LaserCooldownTicks)
+	}
+}
+
 func TestLaserCap(t *testing.T) {
 	g := New(combatCfg(skyTerrain(), nil, nil))
-	// Fire on six consecutive ticks; the laser cap is 4 in flight (NOTES.md §8).
-	for i := 0; i < 6; i++ {
+	// The in-flight cap still guards even with slow lasers: use a wide window and
+	// verify flight count never exceeds MaxLasers.
+	maxSeen := 0
+	for i := 0; i < 80; i++ {
 		g.Update(laserEv())
+		if nl, _, _, _, _ := g.Counts(); nl > maxSeen {
+			maxSeen = nl
+		}
 	}
-	if nl, _, _, _, _ := g.Counts(); nl != MaxLasers {
-		t.Errorf("lasers in flight = %d, want cap %d", nl, MaxLasers)
+	if maxSeen > MaxLasers {
+		t.Errorf("lasers in flight peaked at %d, cap is %d", maxSeen, MaxLasers)
+	}
+	if maxSeen == 0 {
+		t.Error("no lasers ever in flight")
 	}
 }
 
