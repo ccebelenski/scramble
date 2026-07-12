@@ -82,3 +82,30 @@ func TestMissionTraversable(t *testing.T) {
 		t.Log("mission fully traversable")
 	}
 }
+
+// Human-pilotable geometry rules for ceiled sections (owner QA: the original
+// maze shipped 56-61px corridors — mechanically traversable, humanly not):
+// every ceiled column must leave >=80px of corridor, and consecutive columns'
+// open windows must overlap by >=40px (right-angle steps stay reactable).
+func TestCeiledSectionsHumanScale(t *testing.T) {
+	dir := filepath.Join("..", "..", "assets", "stages")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skip("stage assets not present")
+	}
+	m, err := LoadMission(dir)
+	if err != nil {
+		t.Fatalf("LoadMission: %v", err)
+	}
+	terr := m.Terrain()
+	pf, pc := terr.ColumnAt(0)
+	for x := 1; x < m.TotalLen(); x++ {
+		f, c := terr.ColumnAt(x)
+		if c > 0 && f-c < 80 {
+			t.Fatalf("corridor too tight at world x=%d (section %d): gap=%d < 80", x, m.SectionAt(x), f-c)
+		}
+		if ov := min(pf, f) - max(pc, c); ov < 40 {
+			t.Fatalf("step too abrupt at world x=%d (section %d): window overlap=%d < 40", x, m.SectionAt(x), ov)
+		}
+		pf, pc = f, c
+	}
+}
