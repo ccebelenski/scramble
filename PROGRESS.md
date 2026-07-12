@@ -44,6 +44,7 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
 | Fuel tanks: laser-destructible + lethal on contact (arcade behavior) | **done** | da4e5df |
 | Graphics accuracy batch (owner's 6 per-stage screenshots, git-ignored img/stage*_owner.*): black sky, per-section terrain colors+brick textures, section list re-corrected (2=Cavern, 4=Great Wall, 5=Maze; spec 0a60b87), fuel tank resprite (red pylon/blue FUEL — green dome is actually the Base), boxed 1ST..BASE stage indicator, striped fuel gauge, lives icons/flags, mystery bases + score popups, post-scale HUD | **done** | 9813dbc |
 | Maze (s5) geometry: texture right but more angular-cavern than the arcade's strict right-angle corridors (height-map ramps show); attract/pause text still pre-scale (mild blur at 2:1/3:1) | polish backlog | — |
+| Respawn-into-enemy death loop (owner QA; worst in cavern) → 128px checkpoint safe zone in seekSpawns + regression test | **done** | 02a04a1 |
 | Watch: fuel-tank placements (authored when tanks were harmless; now lethal) | owner re-check | — |
 | Game too easy / enemies don't feel right (owner, deferred to a later round). Candidate knobs: RocketRiseSpeed + per-spawn triggers, rocket launch aggression/density, UFO weave pattern (plain sine now), FireballSpeed flat, spawn density in .stg files, difficulty ramp constants. Arcade rockets also fire more unpredictably — consider randomized launch within trigger window | **deferred — next QA round** | — |
 

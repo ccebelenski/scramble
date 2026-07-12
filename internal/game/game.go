@@ -337,7 +337,7 @@ func (g *Game) spawnAtCheckpoint() {
 	g.cameraX = g.checkpointX
 	g.cameraSub = 0
 	g.shipX = toFx(spawnPxX)
-	g.shipY = toFx(spawnPxY)
+	g.shipY = toFx(g.safeSpawnY())
 	g.fuelLevel = FuelMax // fuel refills on death/respawn (DESIGN.md §6.2, NOTES.md §4)
 	g.outOfFuel = false
 	g.fallV = 0
@@ -568,6 +568,35 @@ func (g *Game) loopToStart() {
 	g.section = 0
 	g.checkpointX = 0
 	g.spawnAtCheckpoint()
+}
+
+// safeSpawnY picks the respawn altitude: the classic row (spawnPxY) when it is
+// clear, otherwise the middle of the largest clear vertical interval over the
+// ship's spawn columns — checkpoints can sit beside towers (section 6) or
+// inside maze corridors (section 5), where a fixed row would clip into terrain
+// and death-loop (owner QA bug). Deterministic; integer only.
+func (g *Game) safeSpawnY() int {
+	// The most restrictive floor/ceiling across every column the ship will occupy
+	// (plus a small forward margin so the first scroll ticks stay clear).
+	loFloor, hiCeil := gfx.PlayH, 0
+	for dx := 0; dx < g.shipW+8; dx++ {
+		f, c := g.terrain.ColumnAt(g.cameraX + spawnPxX + dx)
+		if f < loFloor {
+			loFloor = f
+		}
+		if c > hiCeil {
+			hiCeil = c
+		}
+	}
+	const margin = 4
+	top, bottom := hiCeil+margin, loFloor-margin-g.shipH
+	if bottom < top { // no clear interval (should not happen in authored stages)
+		return spawnPxY
+	}
+	if spawnPxY >= top && spawnPxY <= bottom {
+		return spawnPxY // classic row is clear — keep arcade placement
+	}
+	return top + (bottom-top)/2 // centre of the clear corridor
 }
 
 // clampShip confines the ship to the left ~2/3 horizontally and the full playfield

@@ -114,8 +114,9 @@ func TestDeathRespawnLivesSequence(t *testing.T) {
 	if g.State() != StatePlaying {
 		t.Fatalf("after respawn 1: state=%s, want PLAYING", g.State())
 	}
-	if x, y := g.ShipPx(); x != spawnPxX || y != spawnPxY {
-		t.Fatalf("respawn position = %d,%d, want %d,%d", x, y, spawnPxX, spawnPxY)
+	if x, y := g.ShipPx(); x != spawnPxX || y != g.safeSpawnY() {
+		t.Fatalf("respawn position = %d,%d, want %d,%d (terrain-aware row)",
+			x, y, spawnPxX, g.safeSpawnY())
 	}
 	if g.CameraX() != 0 {
 		t.Fatalf("respawn camera = %d, want 0 (checkpoint)", g.CameraX())
