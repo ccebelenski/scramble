@@ -196,9 +196,13 @@ release events**. All control feel is designed around that:
 - Escape-sequence decoding: arrows arrive as `ESC [ A/B/C/D`; a lone ESC is
   disambiguated with a ~10 ms follow-byte timeout. Ignore unrecognized sequences.
 
-Future (explicitly out of scope for v1): evdev input for true press/release, kitty
-keyboard protocol. The design keeps input behind an event interface so either can
-slot in later.
+**Implemented 2026-07-12 (owner QA round):** the kitty keyboard protocol with
+runtime detection is the primary input path — supporting terminals get true
+press/release events and held-state needs no synthesis (HoldMachine's
+RealReleases mode). Legacy terminals use the two-phase timeout with
+`HoldInitial` retuned to **150 ms** (550 ms produced a ~50 px tap quantum) and
+`-hold-initial`/`-hold-repeat` ms flags for live tuning. evdev remains a
+possible future door.
 
 ---
 
@@ -210,17 +214,29 @@ Six scrolling **sections** forming one continuous mission (checkpointed).
 Ordering corrected 2026-07-11 against the arcade (see
 `assets/reference/NOTES.md` §4, which is authoritative for gameplay facts):
 
-1. **Mountains** — rolling terrain, open sky; ground missiles rise to meet you.
-2. **Mountains + UFOs** — a weaving chain of green UFOs; ground missiles do
-   *not* fire here.
-3. **Fireballs** — indestructible fireballs stream right-to-left over mountain
-   terrain (dodge only); stay low in the valleys.
-4. **City** — skyscraper skyline; missile silos on/between buildings; tight gaps.
-5. **Caves** — narrow tunnel with floor *and* ceiling terrain; no enemies, pure
-   piloting; fuel tanks plentiful (last chance — the Base has none).
-6. **Base** — city-like buildings with the KONAMI sign; bomb the Main Base
-   target to complete the mission; a miss repeats the section. Completion loops
-   to section 1 at higher difficulty (faster fuel drain, faster enemies).
+**Re-corrected 2026-07-12 against the owner's per-stage arcade screenshots
+(authoritative, in assets/reference/img/stage*_owner.png) — these supersede the
+FAQ-derived ordering AND add per-section terrain colors/textures:**
+
+1. **Mountain** — rolling blue terrain w/ yellow rim, open black sky; ground
+   missiles rise to meet you; fuel tanks.
+2. **Cavern** — floor *and* ceiling terrain (blue/yellow), wide cave mouth;
+   green UFOs weave inside; rockets + fuel tanks on the floor.
+3. **Fireballs** — red terrain w/ light rim, low hills; indestructible
+   fireballs stream right-to-left (dodge only).
+4. **Great Wall** — a forest of tall brick-textured battlement columns
+   (red/black brick, purple insets, yellow crenellated tops) with narrow gaps;
+   rockets sit on column tops. NOT a city skyline.
+5. **Maze** — right-angle corridors through thick brick walls (green/magenta
+   brick texture); pure piloting; fuel plentiful.
+6. **The Base** — blue/yellow brick towers, KONAMI lettering, the Main Base
+   target (green/yellow dome) on a ledge; bomb it to complete the mission;
+   a miss repeats the section. Completion loops to section 1 at higher
+   difficulty (faster fuel drain, faster enemies).
+
+Terrain is *textured* per section (repeating brick/pattern tiles for sections
+4–6, solid fill + rim for 1–3) — the renderer supports a per-section pattern
+tile, not just per-section colors.
 
 Dying restarts at the current section's start (checkpoint). Fuel refills on death.
 Section boundaries, lengths: transcribe from longplay footage; encode in stage
