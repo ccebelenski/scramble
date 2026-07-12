@@ -376,8 +376,9 @@ func (g *Game) updateLasers() {
 	}
 }
 
-// laserHitTargets checks a laser against rockets and UFOs (both killable by laser;
-// fuel/base/fireball are not). Returns true on the first hit, having destroyed it.
+// laserHitTargets checks a laser against rockets, fuel tanks, and UFOs (all
+// killable by laser — low strafing of tanks is arcade behavior; base/fireball
+// are not). Returns true on the first hit, having destroyed it.
 func (g *Game) laserHitTargets(l *laser) bool {
 	for j := range g.rockets {
 		r := &g.rockets[j]
@@ -386,6 +387,16 @@ func (g *Game) laserHitTargets(l *laser) bool {
 		}
 		if aabb(l.x, l.y, l.w, l.h, r.worldX-g.cameraX, fxPx(r.y), r.w, r.h) {
 			g.killRocket(r)
+			return true
+		}
+	}
+	for j := range g.fuels {
+		fl := &g.fuels[j]
+		if !fl.alive {
+			continue
+		}
+		if aabb(l.x, l.y, l.w, l.h, fl.worldX-g.cameraX, fl.y, fl.w, fl.h) {
+			g.killFuel(fl)
 			return true
 		}
 	}
@@ -567,13 +578,20 @@ func (g *Game) updateExplosions() {
 }
 
 // shipHitHazard reports whether the ship's bounding box overlaps any lethal live
-// entity — a rocket (idle or in flight), a weaving UFO, or a streaming fireball
-// (§6.2, NOTES.md §4). Fuel tanks and the (bomb-only) base are not lethal on touch.
+// entity — a rocket (idle or in flight), a fuel tank (ground structures are
+// fatal to touch, arcade behavior), a weaving UFO, or a streaming fireball
+// (§6.2, NOTES.md §4). Only the (bomb-only) base is not lethal on touch.
 func (g *Game) shipHitHazard() bool {
 	px, py := g.ShipPx()
 	for i := range g.rockets {
 		r := &g.rockets[i]
 		if r.alive && aabb(px, py, g.shipW, g.shipH, r.worldX-g.cameraX, fxPx(r.y), r.w, r.h) {
+			return true
+		}
+	}
+	for i := range g.fuels {
+		fl := &g.fuels[i]
+		if fl.alive && aabb(px, py, g.shipW, g.shipH, fl.worldX-g.cameraX, fl.y, fl.w, fl.h) {
 			return true
 		}
 	}

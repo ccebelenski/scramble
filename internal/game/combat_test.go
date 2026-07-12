@@ -241,18 +241,40 @@ func TestBombKillsFuelScores150(t *testing.T) {
 	}
 }
 
-func TestLaserDoesNotKillFuel(t *testing.T) {
-	g := New(combatCfg(skyTerrain(), nil, nil))
+func TestLaserKillsFuelScores150(t *testing.T) {
+	sink := snd.NewStub(64)
+	g := New(combatCfg(skyTerrain(), nil, sink))
 	g.shipY = toFx(100)
 	g.fuels = append(g.fuels, fuel{worldX: g.cameraX + 120, y: 98, w: 16, h: 16, alive: true})
-	for i := 0; i < 40; i++ { // <60 ticks: no survival bonus yet, so score stays 0
+	for i := 0; i < 40; i++ { // <60 ticks: no survival bonus, so score is pure kill
 		g.Update(laserEv())
+		if _, _, _, nf, _ := g.Counts(); nf == 0 {
+			break
+		}
 	}
-	if _, _, _, nf, _ := g.Counts(); nf != 1 {
-		t.Errorf("fuel tanks = %d, want 1 (laser must not destroy fuel)", nf)
+	if _, _, _, nf, _ := g.Counts(); nf != 0 {
+		t.Fatal("laser never destroyed the fuel tank (arcade: strafing works)")
 	}
-	if g.Score() != 0 {
-		t.Errorf("score = %d, want 0 (no fuel points from laser)", g.Score())
+	if g.Score() != TargetFuel.Points() {
+		t.Errorf("score = %d, want %d (fuel tank by laser)", g.Score(), TargetFuel.Points())
+	}
+	if countCmd(sink, snd.CmdFuelHit) == 0 {
+		t.Error("no CmdFuelHit posted for a laser fuel-tank kill")
+	}
+}
+
+func TestShipDiesOnFuelTankContact(t *testing.T) {
+	g := New(combatCfg(skyTerrain(), nil, nil))
+	px, py := g.ShipPx()
+	g.fuels = append(g.fuels, fuel{
+		worldX: g.cameraX + px, y: py, w: 16, h: 16, alive: true,
+	})
+	g.Update(nil)
+	if g.State() != StateDying {
+		t.Errorf("state = %s, want DYING after fuel-tank contact (ground structures are fatal)", g.State())
+	}
+	if g.Lives() != StartLives-1 {
+		t.Errorf("lives = %d, want %d", g.Lives(), StartLives-1)
 	}
 }
 
