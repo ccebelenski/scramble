@@ -13,9 +13,11 @@ import (
 // without a dimension here — or deleting one — fails the build).
 var wantSpriteDims = map[string][2]int{
 	// Player jet: two thrust-flicker frames + a single-name alias for MockScene.
-	"ship.0.spr": {24, 11},
-	"ship.1.spr": {24, 11},
-	"ship.spr":   {24, 11},
+	"ship.0.spr": {32, 11},
+	"ship.1.spr": {32, 11},
+	"ship.2.spr": {32, 11},
+	"ship.3.spr": {32, 11},
+	"ship.spr":   {32, 11},
 	// Ground rocket: idle + two launching frames.
 	"rocket.spr":       {16, 16},
 	"rocket_fly.0.spr": {16, 16},
@@ -96,7 +98,7 @@ func TestSpriteFramesLoad(t *testing.T) {
 		name  string
 		count int
 	}{
-		{"ship", 2},
+		{"ship", 4},
 		{"rocket_fly", 2},
 		{"ufo_burst", 2},
 		{"fireball", 2},

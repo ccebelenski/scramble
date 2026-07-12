@@ -128,6 +128,10 @@ func (s State) String() string {
 type Config struct {
 	Terrain Terrain     // height map (generator or *Stage from the .stg loader, M3)
 	Ship    *gfx.Sprite // ship sprite: source of ship W/H and the drawn pixels
+	// ShipAnim, when non-empty, is the exhaust-flicker animation cycled during
+	// play (arcade sheet has 4 frames; all share Ship's dimensions). Optional —
+	// nil falls back to the static Ship sprite.
+	ShipAnim []*gfx.Sprite
 	Sink    snd.Sink    // sound-command sink (stub during the game thread)
 
 	// Spawns is the stage's spawn list (Stage.Spawns()); nil for the bare
@@ -184,7 +188,9 @@ type Config struct {
 // Game is the whole simulation. All fields are integer/fixed-point.
 type Game struct {
 	terrain Terrain
-	ship    *gfx.Sprite
+	ship     *gfx.Sprite
+	shipAnim []*gfx.Sprite // exhaust-flicker frames; empty => static ship
+
 	shipW   int
 	shipH   int
 	sink    snd.Sink
@@ -283,6 +289,7 @@ func New(cfg Config) *Game {
 	g := &Game{
 		terrain: cfg.Terrain,
 		ship:    cfg.Ship,
+		shipAnim: cfg.ShipAnim,
 		shipW:   cfg.Ship.W,
 		shipH:   cfg.Ship.H,
 		sink:    sink,

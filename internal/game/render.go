@@ -220,6 +220,9 @@ func (g *Game) appearanceAt(wx int) *terrainLook {
 	return lookFor(key)
 }
 
+// shipAnimDiv: ticks per exhaust-flicker frame (arcade plume shimmers fast).
+const shipAnimDiv = 3
+
 // drawShip blits the ship sprite, blinking it during the death freeze.
 func (g *Game) drawShip(f *gfx.Frame) {
 	if g.state == StateGameOver {
@@ -229,7 +232,11 @@ func (g *Game) drawShip(f *gfx.Frame) {
 		return // blink off
 	}
 	px, py := g.ShipPx()
-	gfx.Blit(f, g.ship, px, py)
+	spr := g.ship
+	if len(g.shipAnim) > 0 {
+		spr = g.shipAnim[int(g.tick/shipAnimDiv)%len(g.shipAnim)]
+	}
+	gfx.Blit(f, spr, px, py)
 }
 
 // DebugLines returns the overlay text lines describing the feel-critical hold state

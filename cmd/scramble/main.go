@@ -115,6 +115,10 @@ func loadArt() (*game.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	shipAnim, err := frames("ship")
+	if err != nil {
+		return nil, err
+	}
 	rocket, err := one("rocket.spr")
 	if err != nil {
 		return nil, err
@@ -177,6 +181,7 @@ func loadArt() (*game.Config, error) {
 	}
 	return &game.Config{
 		Ship:          ship,
+		ShipAnim:      shipAnim,
 		Rocket:        rocket,
 		RocketFly:     rocketFly,
 		Fuel:          fuel,
