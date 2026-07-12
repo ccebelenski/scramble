@@ -1,5 +1,7 @@
 # Build progress
 
+**Repo: https://github.com/ccebelenski/scramble (public). Pinned 2026-07-12 after QA round 1 + weapons-feel fixes.**
+
 Living tracker for implementation state. **Update and commit at every milestone
 boundary.** Written so a cold session (any model, or the owner) can resume from
 it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
