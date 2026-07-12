@@ -2,13 +2,20 @@
 
 Konami's *Scramble* (1981), cloned for a stock Linux terminal.
 
+<p align="center">
+  <img src="docs/screenshot-mountains.png" width="45%" alt="Section 1 — Mountains, rendered as terminal half-blocks">
+  <img src="docs/screenshot-greatwall.png" width="45%" alt="Section 4 — The Great Wall, brick battlement columns">
+</p>
+
+*Every pixel above is a terminal cell — `▀` glyphs with 24-bit color.*
+
 - Truecolor Unicode half-block rendering of the arcade's native 224×256
   playfield, **auto-fit** to your terminal — the largest integer downscale
   (1:1, 2:1, or 3:1) that fits, letterboxed and re-picked on resize — no
   kitty/sixel, no GUI toolkit, just ANSI escapes.
-- Six scrolling sections (mountains, UFOs, fireballs, city, caves, base) as one
-  continuous checkpointed mission, with a title/attract screen, high-score
-  persistence, and pause.
+- Six scrolling sections (Mountains, Cavern, Fireballs, Great Wall, Maze, The
+  Base) as one continuous checkpointed mission, with a title/attract screen,
+  high-score persistence, and pause.
 - Arcade-accurate sound is a separate build thread: an emulated pair of
   AY-3-8910 PSGs playing register streams captured clean-room from the original
   sound program. **Sound is not yet wired in this build** — every trigger point
@@ -18,6 +25,7 @@ Konami's *Scramble* (1981), cloned for a stock Linux terminal.
 
 ## Requirements
 
+- **Linux.** (Raw-terminal I/O and the audio tooling target Linux only.)
 - **Go 1.23+** (module `github.com/ccebelenski/scramble`).
 - A **truecolor** terminal (24-bit SGR: `ESC[38;2;r;g;bm`). Most modern
   emulators qualify (`COLORTERM=truecolor`).
@@ -111,11 +119,12 @@ xset r rate 200 40
 
 ## Gameplay
 
-Fly one continuous mission of six scrolling sections — **Mountains → UFOs →
-Fireballs → City → Caves → Base** — without hitting terrain, enemies, or running
-out of fuel. Bomb fuel tanks to refill the gauge (the Caves are your last
-top-up; the Base has none). Reach and bomb the **Main Base** to complete the
-mission; it then loops back to section 1 with faster fuel drain and enemies.
+Fly one continuous mission of six scrolling sections — **Mountains → Cavern
+(UFO chain) → Fireballs → Great Wall → Maze → The Base** — without hitting
+terrain, enemies, or running out of fuel. Shoot or bomb fuel tanks to refill
+the gauge (the Maze is your last top-up; the Base has none). Reach and bomb the
+**Main Base** to complete the mission; it then loops back to section 1 with
+faster fuel drain and enemies.
 
 Scoring (arcade values): ground missile **50**, in-flight missile **80**, UFO
 **100**, fuel tank **150**, Main Base **800**, plus **10 points per second**
@@ -228,3 +237,13 @@ a real terminal + speakers for the by-ear gate):
 - **`PROGRESS.md`** — living build tracker and per-milestone status.
 - **`assets/reference/NOTES.md`** — the reference fact file (hardware, palette,
   sprites, sections, scoring, HUD) with sources.
+
+## License & provenance
+
+[MIT](LICENSE). This is a from-scratch hobby clone written for the love of the
+machine: all code, pixel art, and stage data were authored for this project
+(art transcribed by eye from reference screenshots; sound-effect data is
+captured as chip register *behavior*, never extracted code — see `DESIGN.md`
+§10 for the clean-room rules). No Konami assets are included or required to
+build and play. *Scramble* is a trademark of its respective owners; this
+project is not affiliated with or endorsed by Konami.
