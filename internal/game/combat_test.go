@@ -327,8 +327,9 @@ func TestExtraLifeAt10000(t *testing.T) {
 // script from the same start fires a laser and destroys a rocket at the SAME
 // exact tick every run, and the score updates on precisely that tick.
 func TestScriptedKillExactTick(t *testing.T) {
-	// A single rocket spawn that activates immediately (X < PlayW).
-	spawns := []Spawn{{X: 120, Type: SpawnRocket}}
+	// A single rocket spawn that activates immediately (inside the first screen,
+	// beyond the respawn safe zone so it is not skipped at game start).
+	spawns := []Spawn{{X: RespawnSafePx + 20, Type: SpawnRocket}}
 
 	run := func() (killTick int, scoreBefore, scoreAfter int) {
 		g := New(combatCfg(flatTerrain{floor: 250, ceil: 0}, spawns, nil))

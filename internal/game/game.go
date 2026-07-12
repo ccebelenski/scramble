@@ -349,12 +349,21 @@ func (g *Game) spawnAtCheckpoint() {
 	g.clampShip()
 }
 
-// seekSpawns advances nextSpawn to the first spawn at or after the checkpoint, so
-// a per-section respawn does not replay earlier sections' spawns. spawns are sorted
-// by X (Stage guarantees it), so a linear scan from 0 is fine and total.
+// RespawnSafePx is the safe zone ahead of a checkpoint: spawns inside it are
+// skipped when (re)entering at that checkpoint, so nothing materializes on or
+// beside the ship's spawn column (screen x=40) — during normal play entities
+// only ever enter from the right edge, but the respawn camera jump would
+// otherwise instantiate everything in the first visible screen at once,
+// including inside the ship. 128 px leaves the slowest respawned threat ~3s
+// of approach time.
+const RespawnSafePx = 128
+
+// seekSpawns advances nextSpawn past earlier sections' spawns AND past any
+// spawn inside the checkpoint's safe zone (see RespawnSafePx). spawns are
+// sorted by X (Stage guarantees it), so a linear scan from 0 is fine and total.
 func (g *Game) seekSpawns() {
 	g.nextSpawn = 0
-	for g.nextSpawn < len(g.spawns) && g.spawns[g.nextSpawn].X < g.checkpointX {
+	for g.nextSpawn < len(g.spawns) && g.spawns[g.nextSpawn].X < g.checkpointX+RespawnSafePx {
 		g.nextSpawn++
 	}
 }
