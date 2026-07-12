@@ -15,12 +15,16 @@ import (
 	"golang.org/x/term"
 )
 
-// Required terminal size for the native-resolution playfield (DESIGN.md §4.1):
-// 224 columns wide, 128 pixel-rows rendered as 64 cell-rows... the playfield is
-// 128 cell-rows tall (256 px / 2 px per cell) plus one spare row = 129.
+// Terminal-size thresholds for auto-fit scaling (DESIGN.md §4.1, revised
+// 2026-07-12). RequiredCols/RequiredRows are the 1:1 full-fidelity size (native
+// 224x256 playfield at 2 px/cell = a 224x128 grid plus one legacy safety row).
+// MinCols/MinRows are the absolute floor — the 3:1 grid (75x43); below it the game
+// pauses with a resize prompt. The scale table and selection live in scale.go.
 const (
 	RequiredCols = 224
 	RequiredRows = 129
+	MinCols      = 75
+	MinRows      = 43
 )
 
 // ANSI control sequences used for screen setup/teardown (DESIGN.md §4.4).
@@ -165,14 +169,16 @@ func (t *Terminal) Size() (cols, rows int, err error) {
 	return term.GetSize(t.fd)
 }
 
-// SizeOK reports whether the terminal currently meets the required dimensions,
-// returning the measured size for prompting.
+// SizeOK reports whether the terminal is large enough to display any scale (i.e.
+// at least the 3:1 floor), returning the measured size for prompting. The presenter
+// uses SelectScale to choose which factor; this is the coarse displayable check.
 func (t *Terminal) SizeOK() (cols, rows int, ok bool) {
 	cols, rows, err := term.GetSize(t.fd)
 	if err != nil {
 		return 0, 0, false
 	}
-	return cols, rows, cols >= RequiredCols && rows >= RequiredRows
+	_, ok = SelectScale(cols, rows)
+	return cols, rows, ok
 }
 
 // In returns the input file (raw stdin) for the input Reader.
@@ -181,14 +187,20 @@ func (t *Terminal) In() *os.File { return t.in }
 // Out returns the output file for the renderer/overlay.
 func (t *Terminal) Out() *os.File { return t.out }
 
-// WriteResizePrompt renders a centered "enlarge the terminal" message for the
-// given current/required sizes (DESIGN.md §4.1). Used while paused on a too-small
-// window. Plain ANSI is fine here; this is not the hot-path renderer.
+// WriteResizePrompt renders a centered "enlarge the terminal" message stating the
+// minimum size (3:1) and the thresholds that unlock the sharper 2:1 and 1:1 scales
+// (DESIGN.md §4.1). Used while paused on a too-small window — either the auto floor
+// or a pinned `-scale` that doesn't fit. Plain ANSI; not the hot-path renderer.
 func WriteResizePrompt(w io.Writer, curCols, curRows int) error {
+	c3, r3 := ScaleMin(3)
+	c2, r2 := ScaleMin(2)
+	c1, r1 := ScaleMin(1)
 	lines := []string{
 		"Terminal too small",
 		fmt.Sprintf("current: %d x %d", curCols, curRows),
-		fmt.Sprintf("required: %d x %d", RequiredCols, RequiredRows),
+		fmt.Sprintf("minimum (3:1): %d x %d", c3, r3),
+		fmt.Sprintf("2:1 scale at: %d x %d", c2, r2),
+		fmt.Sprintf("1:1 full fidelity at: %d x %d", c1, r1),
 		"enlarge the window or reduce the font (Ctrl+minus)",
 	}
 	var b []byte

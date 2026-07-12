@@ -31,7 +31,7 @@ family); that is an explicit non-goal for v1 but nothing in the design may precl
 | Decision | Choice | Rationale |
 |---|---|---|
 | Language | **Go** (1.22+) | Goroutines fit the render/audio/input split; sub-ms GC pauses are irrelevant against a 30–50 ms audio buffer; single static binary |
-| Rendering | **Native resolution only** (224×256 px playfield) | Pixel-perfect sprites; terminal too small → pause with a resize prompt. No downscaler in v1 |
+| Rendering | **Auto-fit integer scaling** (superseded "native-res only" after owner QA 2026-07-12) | Largest integer downscale (1:1 → 2:1 → 3:1) that fits the window, letterboxed, re-picked on resize; `-scale` pins. Floor ≈75×43 cells. Non-integer scaling rejected (smears pixel art) |
 | Platform | **Linux only** | One audio stack, one terminal model. No portability shims |
 | License | **MIT** | Permits porting the MIT-licensed `ayumi` AY core as reference. MAME source may be *read* for behavioral understanding, never copied |
 | Sound data | **Local headless Z80 harness** (this repo) runs the original sound ROM and logs AY register writes | No MAME, no GUI needed. See §7 |
@@ -120,13 +120,15 @@ SIGINT/SIGTERM must restore the terminal (§4.4). This is M0's acceptance test.
 - One terminal cell displays **1×2 pixels** via `▀` (U+2580 UPPER HALF BLOCK):
   foreground SGR colors the top pixel, background the bottom.
   Terminal cells are ~1:2 (w:h), so pixels render square.
-- Terminal requirement: **224 cols × 128 rows** (+1 row spare). At startup and on
-  SIGWINCH, if the terminal is smaller, pause and display a centered message with
-  the current and required size ("enlarge window / reduce font: Ctrl+minus").
-  Reality check for the owner's setup: at a 5×10 px cell that's 1120×1280 screen px
-  — comfortable on 1440p; on 1080p it needs a ~4×8 px font. This was accepted at
-  design time. If it proves painful in practice, an integer 2:1 downscale is the
-  sanctioned escape hatch — **M5, optional, not before**.
+- **Scaling (revised 2026-07-12 after owner QA — native-only proved impractical):**
+  the game renders internally at native 224×256 always; the presentation layer
+  picks the **largest integer downscale factor whose cell grid fits the current
+  terminal** — 1:1 (224×128 cells), 2:1 (112×64), or 3:1 (75×43) — letterboxes
+  it centered, and re-picks on SIGWINCH. Downscale samples the indexed
+  framebuffer with a majority-vote per block (ties: lowest index wins,
+  deterministic). `-scale 1|2|3` pins a factor (then too-small → resize prompt).
+  Below 75×43 cells: pause + resize prompt as before. Non-integer scaling is
+  rejected — it smears pixel art.
 
 ### 4.2 Framebuffer and palette
 

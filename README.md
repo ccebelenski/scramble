@@ -2,8 +2,10 @@
 
 Konami's *Scramble* (1981), cloned for a stock Linux terminal.
 
-- Truecolor Unicode half-block rendering at the arcade's native 224×256
-  resolution — no kitty/sixel, no GUI toolkit, just ANSI escapes.
+- Truecolor Unicode half-block rendering of the arcade's native 224×256
+  playfield, **auto-fit** to your terminal — the largest integer downscale
+  (1:1, 2:1, or 3:1) that fits, letterboxed and re-picked on resize — no
+  kitty/sixel, no GUI toolkit, just ANSI escapes.
 - Six scrolling sections (mountains, UFOs, fireballs, city, caves, base) as one
   continuous checkpointed mission, with a title/attract screen, high-score
   persistence, and pause.
@@ -19,21 +21,32 @@ Konami's *Scramble* (1981), cloned for a stock Linux terminal.
 - **Go 1.23+** (module `github.com/ccebelenski/scramble`).
 - A **truecolor** terminal (24-bit SGR: `ESC[38;2;r;g;bm`). Most modern
   emulators qualify (`COLORTERM=truecolor`).
-- **Terminal size: at least 224 columns × 129 rows.** The playfield is 224×256
-  pixels drawn two pixels per cell (`▀`, upper half block), so it needs a
-  224×128 cell grid plus a spare row. If the window is too small the game pauses
-  and shows the current and required size — maximize the window and shrink the
-  font until it fits.
-- **Font size guidance:** 224×128 cells is large. On a 1440p display a ~5×10 px
-  cell is comfortable; on 1080p you need roughly a 4×8 px font. Use your
-  terminal's zoom-out (`Ctrl`-`-`) to shrink glyphs. A monospace font with a
-  solid, gap-free upper-half-block glyph looks best.
+- **Terminal size: at least 75 columns × 43 rows.** The game renders the native
+  224×256 playfield and auto-fits it to your window by picking the largest
+  integer downscale factor that fits, drawn two pixels per cell (`▀`, upper half
+  block) and letterboxed centered. It re-picks on resize. If the window is
+  smaller than the 3:1 floor the game pauses and shows the current size plus the
+  thresholds below. Pin a factor with `-scale 1|2|3` (a pinned factor that
+  doesn't fit shows the same resize prompt).
+
+  | Scale | Cell grid | Minimum terminal | Notes |
+  |------:|:---------:|:----------------:|-------|
+  | 3:1   | 75 × 43   | **75 × 43**      | Floor. Fits an ordinary maximized window; HUD/score text is not legible at this scale (the 3×5 px font shrinks below a pixel) — shapes and terrain read fine |
+  | 2:1   | 112 × 64  | 112 × 64         | Comfortable middle ground; HUD text still too small to read |
+  | 1:1   | 224 × 128 | 224 × 129        | **Full fidelity** — every HUD digit and the debug overlay are crisp |
+
+- **Full-fidelity (1:1) font guidance:** a 224×128 cell grid is large. On a
+  1440p display a ~5×10 px cell is comfortable; on 1080p you need roughly a 4×8
+  px font. Use your terminal's zoom-out (`Ctrl`-`-`) to shrink glyphs. A
+  monospace font with a solid, gap-free upper-half-block glyph looks best. If you
+  can't get there, 2:1 or 3:1 auto-fit keeps the game fully playable — only the
+  HUD text legibility is traded away.
 
 ## Build, run, test
 
 ```
 make build     # -> bin/scramble and bin/framedump
-make run        # go run ./cmd/scramble (needs a real terminal >= 224x129)
+make run        # go run ./cmd/scramble (needs a real terminal >= 75x43)
 make test        # unit tests
 make race         # race-detector run of the whole suite
 make vet           # go vet ./...
@@ -48,12 +61,16 @@ go run ./cmd/scramble
 
 Useful flags:
 
+- `-scale 1|2|3` — pin the downscale factor instead of auto-fitting (0/unset =
+  auto). Headless, a factor > 1 dumps the **downscaled** buffer so you see
+  exactly which cells will show.
 - `-stage path/to/section.stg` — play a single stage in isolation (no mission
   wrapper, no attract screen flow around it is unaffected).
 - `-headless N -script ".30 R120 Z10" -o out.ppm` — run N ticks of scripted
   input with no terminal and dump the final frame as a PPM plus a state summary
   (for spot-checking on a GUI-less box). Script tokens are `<key><ticks>` with
-  key in `U D L R Z X .` (dot = idle).
+  key in `U D L R Z X .` (dot = idle). Add `-scale 2` or `-scale 3` to dump the
+  downscaled cell buffer.
 
 ## Controls
 

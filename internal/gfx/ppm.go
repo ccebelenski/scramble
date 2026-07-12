@@ -14,15 +14,23 @@ import (
 // (DESIGN.md §9: headless mode renders framebuffers to PPM for golden-frame
 // review). One byte-triple per pixel, row-major top-to-bottom.
 func WritePPM(w io.Writer, f *Frame) error {
+	return WritePPMBuf(w, f.Pix, PlayW, PlayH)
+}
+
+// WritePPMBuf writes an arbitrary width x height indexed buffer as a binary P6 PPM.
+// It backs the auto-fit scaling dumps: -headless -scale 2|3 dumps the *downscaled*
+// indexed buffer so the orchestrator sees exactly which cells the game will show
+// (DESIGN.md §4.1). len(pix) must be width*height.
+func WritePPMBuf(w io.Writer, pix []uint8, width, height int) error {
 	bw := bufio.NewWriterSize(w, 64*1024)
 	if _, err := bw.WriteString("P6\n"); err != nil {
 		return err
 	}
-	if _, err := bw.WriteString(strconv.Itoa(PlayW) + " " + strconv.Itoa(PlayH) + "\n255\n"); err != nil {
+	if _, err := bw.WriteString(strconv.Itoa(width) + " " + strconv.Itoa(height) + "\n255\n"); err != nil {
 		return err
 	}
 	var px [3]byte
-	for _, idx := range f.Pix {
+	for _, idx := range pix {
 		c := Palette[idx]
 		px[0], px[1], px[2] = c.R, c.G, c.B
 		if _, err := bw.Write(px[:]); err != nil {
@@ -34,12 +42,17 @@ func WritePPM(w io.Writer, f *Frame) error {
 
 // WritePPMFile renders f to the given path (P6 PPM).
 func WritePPMFile(path string, f *Frame) error {
+	return WritePPMFileBuf(path, f.Pix, PlayW, PlayH)
+}
+
+// WritePPMFileBuf renders an arbitrary width x height indexed buffer to path.
+func WritePPMFileBuf(path string, pix []uint8, width, height int) error {
 	file, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	if err := WritePPM(file, f); err != nil {
+	if err := WritePPMBuf(file, pix, width, height); err != nil {
 		return err
 	}
 	return file.Close()

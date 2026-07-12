@@ -35,10 +35,16 @@ func main() {
 	script := flag.String("script", "", "headless input script: space-separated <key><ticks> tokens, key in U/D/L/R/Z/X/. (idle), e.g. \".30 R120 Z10 X5\"")
 	out := flag.String("o", "scramble_headless.ppm", "headless PPM output path ('-' = stdout binary, summary then goes to stderr)")
 	stage := flag.String("stage", "", "path to a single .stg stage file for isolated testing (default: the full six-section mission)")
+	scale := flag.Int("scale", 0, "downscale factor to pin: 1|2|3 (0 = auto-fit the terminal). Headless: >1 dumps the DOWNSCALED buffer as PPM")
 	flag.Parse()
 
+	if *scale < 0 || *scale > term.MaxScaleFactor {
+		fmt.Fprintf(os.Stderr, "scramble: -scale must be 0 (auto) or 1..%d\n", term.MaxScaleFactor)
+		os.Exit(2)
+	}
+
 	if *headless > 0 {
-		os.Exit(runHeadless(*headless, *script, *out, *stage))
+		os.Exit(runHeadless(*headless, *script, *out, *stage, *scale))
 	}
 
 	t := term.New()
@@ -58,7 +64,7 @@ func main() {
 		os.Exit(exitCode)
 	}()
 
-	exitCode = run(t, *stage)
+	exitCode = run(t, *stage, *scale)
 }
 
 // loadArt loads the ship plus every M3 combat sprite/animation from
@@ -180,7 +186,7 @@ func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
 // high-score persistence — and returns the process exit code (DESIGN.md §8 M5).
 // The attract/play/game-over state machine lives in internal/app; this function
 // owns the terminal, the 60 Hz ticker, input draining, and the renderer.
-func run(t *term.Terminal, stagePath string) int {
+func run(t *term.Terminal, stagePath string, pinScale int) int {
 	reader := term.NewReader(t.In())
 	reader.Start()
 	defer reader.Stop()
@@ -226,7 +232,9 @@ func run(t *term.Terminal, stagePath string) int {
 		work:     gfx.NewFrame(),
 		lastTick: time.Now(),
 		debug:    false,
+		pinned:   pinScale,
 	}
+	st.selectScale(t) // pick the initial auto/pinned scale before the first frame
 
 	ticker := time.NewTicker(time.Second / tickHz)
 	defer ticker.Stop()
@@ -269,7 +277,9 @@ func run(t *term.Terminal, stagePath string) int {
 			st.frame(t)
 
 		case <-t.Resized():
-			st.renderer.Invalidate()
+			// Re-pick the scale (auto) and recenter the letterbox; Configure forces
+			// a full redraw + one-shot margin clear.
+			st.selectScale(t)
 		}
 	}
 }
@@ -280,13 +290,57 @@ type loop struct {
 	sink     *snd.Stub
 	app      *app.App
 	renderer *term.Renderer
-	work     *gfx.Frame
+	work     *gfx.Frame       // native 224x256 framebuffer; everything draws here
+	down     *gfx.Downscaler  // nil at 1:1; set to a reused downscaler at 2:1/3:1
+
+	pinned      int  // 0 = auto-fit; 1|2|3 = pinned by -scale
+	factor      int  // current active downscale factor (0 = not yet selected)
+	displayable bool // false = terminal too small for the (auto floor / pinned) scale
 
 	debug    bool
-	tooSmall bool
 	lastTick time.Time
 	fps      float64
 	frameNs  int64
+}
+
+// selectScale re-measures the terminal and (re)configures the renderer + downscaler
+// for the current auto/pinned scale (DESIGN.md §4.1). Auto picks the best factor
+// that fits; pinned uses -scale and does not auto-downgrade. When nothing fits it
+// sets displayable=false so frame() shows the resize prompt. Called on startup and
+// on every SIGWINCH; not the per-frame path.
+func (l *loop) selectScale(t *term.Terminal) {
+	cols, rows, err := t.Size()
+	if err != nil {
+		l.displayable = false
+		return
+	}
+	var factor int
+	var ok bool
+	if l.pinned != 0 {
+		if term.FitsScale(l.pinned, cols, rows) {
+			factor, ok = l.pinned, true
+		}
+	} else {
+		factor, ok = term.SelectScale(cols, rows)
+	}
+	if !ok {
+		l.displayable = false
+		return
+	}
+	l.displayable = true
+	if factor != l.factor {
+		if factor > 1 {
+			l.down = gfx.NewDownscaler(factor)
+		} else {
+			l.down = nil
+		}
+		l.factor = factor
+	}
+	pw, ph := gfx.PlayW, gfx.PlayH
+	if l.down != nil {
+		pw, ph = l.down.W(), l.down.H()
+	}
+	l.renderer.Configure(pw, ph, cols, rows)
 }
 
 // frame renders one frame: the current app screen plus the optional debug overlay
@@ -304,22 +358,25 @@ func (l *loop) frame(t *term.Terminal) {
 		}
 	}
 
-	// Pause on a too-small terminal with the resize prompt (DESIGN.md §4.1).
-	if cols, rows, ok := t.SizeOK(); !ok {
+	// Pause on a too-small terminal with the resize prompt (DESIGN.md §4.1). The
+	// scale (and displayable flag) is chosen in selectScale on startup/resize.
+	if !l.displayable {
+		cols, rows, _ := t.Size()
 		_ = term.WriteResizePrompt(l.out, cols, rows)
-		l.tooSmall = true
 		return
-	}
-	if l.tooSmall {
-		l.tooSmall = false
-		l.renderer.Invalidate()
 	}
 
 	l.app.Draw(l.work)
 	if l.debug && l.app.Mode() == app.ModePlaying {
 		l.drawOverlay()
 	}
-	_, _ = l.renderer.RenderTo(l.out, l.work)
+	// At 1:1 the native framebuffer renders directly; at 2:1/3:1 it is downscaled
+	// (majority vote) into the reused buffer first. The renderer letterboxes either.
+	if l.down == nil {
+		_, _ = l.renderer.RenderTo(l.out, l.work)
+	} else {
+		_, _ = l.renderer.RenderToBuf(l.out, l.down.Scale(l.work))
+	}
 
 	l.frameNs = time.Since(start).Nanoseconds()
 }
@@ -361,8 +418,11 @@ func formatRing(cmds []snd.Command) string {
 }
 
 // runHeadless simulates n ticks of scripted input with no terminal, then writes the
-// final frame PPM and a state summary (DESIGN.md §8/§9 spot-check path).
-func runHeadless(n int, script, out, stagePath string) int {
+// final frame PPM and a state summary (DESIGN.md §8/§9 spot-check path). When
+// scale > 1 the frame is downscaled (majority vote) first and the DOWNSCALED
+// indexed buffer is dumped, so an orchestrator sees exactly which cells the game
+// will show at 2:1/3:1 (DESIGN.md §4.1).
+func runHeadless(n int, script, out, stagePath string, scale int) int {
 	sink := snd.NewStub(soundRingLen)
 	g, err := newGame(sink, stagePath)
 	if err != nil {
@@ -382,23 +442,30 @@ func runHeadless(n int, script, out, stagePath string) int {
 	f := gfx.NewFrame()
 	g.Draw(f)
 
+	// Select the pixel buffer + dimensions to dump: native, or a downscale.
+	dumpPix, dumpW, dumpH := f.Pix, gfx.PlayW, gfx.PlayH
+	if scale > 1 {
+		d := gfx.NewDownscaler(scale)
+		dumpPix, dumpW, dumpH = d.Scale(f), d.W(), d.H()
+	}
+
 	summaryTo := os.Stdout
 	if out == "-" {
-		if err := gfx.WritePPM(os.Stdout, f); err != nil {
+		if err := gfx.WritePPMBuf(os.Stdout, dumpPix, dumpW, dumpH); err != nil {
 			fmt.Fprintln(os.Stderr, "scramble -headless: write ppm:", err)
 			return 1
 		}
 		summaryTo = os.Stderr
 	} else {
-		if err := gfx.WritePPMFile(out, f); err != nil {
+		if err := gfx.WritePPMFileBuf(out, dumpPix, dumpW, dumpH); err != nil {
 			fmt.Fprintln(os.Stderr, "scramble -headless: write ppm:", err)
 			return 1
 		}
 	}
 
-	fmt.Fprintf(summaryTo, "scramble headless: %d ticks, script %q\n", n, script)
+	fmt.Fprintf(summaryTo, "scramble headless: %d ticks, script %q, scale %d\n", n, script, scale)
 	if out != "-" {
-		fmt.Fprintf(summaryTo, "ppm: %s (%dx%d)\n", out, gfx.PlayW, gfx.PlayH)
+		fmt.Fprintf(summaryTo, "ppm: %s (%dx%d)\n", out, dumpW, dumpH)
 	}
 	fmt.Fprintln(summaryTo, g.StateSummary())
 	fmt.Fprintf(summaryTo, "sound: posted=%d ring=%s\n", sink.Total(), formatRing(sink.Recent()))

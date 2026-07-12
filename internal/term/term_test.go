@@ -85,7 +85,9 @@ func TestResizePromptRenders(t *testing.T) {
 		t.Fatalf("WriteResizePrompt: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"too small", "80 x 24", "224 x 129"} {
+	// The prompt states the current size, the 3:1 floor (75x43), and the
+	// thresholds that unlock 2:1 (112x64) and 1:1 full fidelity (224x129).
+	for _, want := range []string{"too small", "80 x 24", "75 x 43", "112 x 64", "224 x 129"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("resize prompt missing %q; got %q", want, out)
 		}
