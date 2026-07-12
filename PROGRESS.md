@@ -35,6 +35,16 @@ it alone. Spec: DESIGN.md. Conventions: CLAUDE.md.
   images; owner eyeball pass expected.
 - Entire sound thread.
 
+## Owner QA round 1 (2026-07-12)
+
+| Finding | Status | Commit |
+|---|---|---|
+| Native-res impractical → auto-fit integer scaling (1:1/2:1/3:1, letterbox, floor 75×43) | **done** | b9fe0ef |
+| Ship moves in ~50px increments (HoldInitial=550ms tap quantum) → kitty keyboard protocol w/ runtime detection + retuned 150ms fallback + -hold-* flags | in progress | — |
+| Fuel tanks: laser-destructible + lethal on contact (arcade behavior) | **done** | da4e5df |
+| HUD font illegible at 2:1/3:1 → draw HUD post-scale (planned next, after input agent frees main.go) | queued | — |
+| Watch: cave fuel-tank placements (authored when tanks were harmless; now lethal) | owner re-check | — |
+
 ## Session log
 
 - **2026-07-11 (overnight, Fable orchestrating Opus agents):** repo at design

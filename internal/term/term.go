@@ -37,6 +37,14 @@ const (
 	escAutowrapOn   = "\x1b[?7h"
 	escClear        = "\x1b[2J"
 	escHome         = "\x1b[H"
+
+	// Kitty keyboard-protocol push/pop (DESIGN.md §5). Push enables flags 1|2 =
+	// "disambiguate escape codes" + "report event types" (CSI > 3 u); pop restores
+	// the previous stack entry (CSI < u). The pop MUST run on every teardown path —
+	// a terminal left in kitty mode is a broken shell — so Exit emits it inside the
+	// same guaranteed-teardown once-block as the screen restore.
+	escKittyPush = "\x1b[>3u"
+	escKittyPop  = "\x1b[<u"
 )
 
 // writeEnter emits the screen-setup escape stream (order matters; asserted by
@@ -61,6 +69,8 @@ type Terminal struct {
 	in       *os.File
 	out      *os.File
 	oldState *term.State
+
+	kittyOn bool // kitty keyboard mode was pushed and must be popped on teardown
 
 	exitOnce sync.Once
 	sigCh    chan os.Signal
@@ -110,6 +120,22 @@ func (t *Terminal) Enter() error {
 	return nil
 }
 
+// PushKitty enables the kitty keyboard protocol (disambiguate escape codes +
+// report event types) and records that it must be popped on teardown. Call it
+// only after DetectKitty/Reader.Probe reports support; Exit guarantees the pop on
+// every path (normal/panic/signal). Safe no-op semantics: on write error the flag
+// is not set, so Exit will not emit a pop for a push that did not take.
+func (t *Terminal) PushKitty() error {
+	if _, err := io.WriteString(t.out, escKittyPush); err != nil {
+		return err
+	}
+	t.kittyOn = true
+	return nil
+}
+
+// KittyActive reports whether kitty keyboard mode is currently pushed.
+func (t *Terminal) KittyActive() bool { return t.kittyOn }
+
 // Exit restores the tty. Safe to call multiple times and from any goroutine.
 func (t *Terminal) Exit() {
 	t.exitOnce.Do(func() {
@@ -119,6 +145,9 @@ func (t *Terminal) Exit() {
 		}
 		if t.winCh != nil {
 			signal.Stop(t.winCh)
+		}
+		if t.kittyOn { // pop kitty keyboard mode before leaving the alt screen
+			_, _ = io.WriteString(t.out, escKittyPop)
 		}
 		_ = writeExit(t.out)
 		if t.oldState != nil {

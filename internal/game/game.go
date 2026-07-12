@@ -163,9 +163,16 @@ type Config struct {
 	Base     *gfx.Sprite
 
 	// Optional hold-timeout overrides in ticks (0 => derive from term.HoldInitial /
-	// term.HoldRepeat at TickHz). Tests set these to small values.
+	// term.HoldRepeat at TickHz). Tests set these to small values. Unused when
+	// RealReleases is set (the timeout fallback is off).
 	HoldInitialTicks int64
 	HoldRepeatTicks  int64
+
+	// RealReleases is true when the input source delivers real key-release events
+	// (kitty keyboard protocol detected at startup). It switches the HoldMachine to
+	// the true held-state path: held == pressed and not yet released, no timeout
+	// synthesis. False on legacy terminals (autorepeat + two-phase timeout).
+	RealReleases bool
 }
 
 // Game is the whole simulation. All fields are integer/fixed-point.
@@ -176,6 +183,10 @@ type Game struct {
 	shipH   int
 	sink    snd.Sink
 	hold    *HoldMachine
+
+	// realReleases mirrors Config.RealReleases: true when the terminal reports real
+	// key releases (kitty protocol) so the HoldMachine uses the true held-state path.
+	realReleases bool
 
 	tick int64
 
@@ -267,6 +278,7 @@ func New(cfg Config) *Game {
 		sink:    sink,
 		hold:    NewHoldMachine(initial, repeat),
 
+		realReleases:  cfg.RealReleases,
 		mission:       cfg.Mission,
 		spawns:        cfg.Spawns,
 		sprRocket:     cfg.Rocket,
@@ -281,6 +293,7 @@ func New(cfg Config) *Game {
 		sprFireball:   cfg.Fireball,
 		sprBase:       cfg.Base,
 	}
+	g.hold.RealReleases = cfg.RealReleases
 	g.reset()
 	return g
 }
@@ -343,19 +356,21 @@ func (g *Game) Update(events []term.Event) {
 	for _, ev := range events {
 		switch ev.Key {
 		case term.KeyUp:
-			g.hold.Press(DirUp, g.tick)
+			g.moveEvent(DirUp, ev.Type)
 		case term.KeyDown:
-			g.hold.Press(DirDown, g.tick)
+			g.moveEvent(DirDown, ev.Type)
 		case term.KeyLeft:
-			g.hold.Press(DirLeft, g.tick)
+			g.moveEvent(DirLeft, ev.Type)
 		case term.KeyRight:
-			g.hold.Press(DirRight, g.tick)
+			g.moveEvent(DirRight, ev.Type)
 		case term.KeyLaser:
-			if g.state == StatePlaying && !g.outOfFuel { // inputs die when the tank is empty
+			// Discrete fire: on press (or autorepeat), never on release. Inputs die
+			// when the tank is empty.
+			if ev.Type != term.EventRelease && g.state == StatePlaying && !g.outOfFuel {
 				g.fireLaser() // spawns the shot (cap 4) and posts CmdLaser on fire
 			}
 		case term.KeyBomb:
-			if g.state == StatePlaying && !g.outOfFuel {
+			if ev.Type != term.EventRelease && g.state == StatePlaying && !g.outOfFuel {
 				g.dropBomb() // spawns the arc (cap 2) and posts CmdBomb on drop
 			}
 		}
@@ -381,6 +396,17 @@ func (g *Game) Update(events []term.Event) {
 			g.reset()
 		}
 	}
+}
+
+// moveEvent applies one movement key event to the hold machine: a release clears
+// the direction instantly (kitty protocol), any other event (press/repeat) latches
+// it. On a legacy terminal only presses arrive and Tick's timeout governs release.
+func (g *Game) moveEvent(d Dir, t term.EventType) {
+	if t == term.EventRelease {
+		g.hold.Release(d)
+		return
+	}
+	g.hold.Press(d, g.tick)
 }
 
 // updatePlaying handles a live tick: fuel, ship movement, scroll, section flow,

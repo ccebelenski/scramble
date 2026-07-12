@@ -86,9 +86,24 @@ Useful flags:
 
 ### Input feel note
 
-Terminals deliver key *presses* only (no releases), so held-movement is
-synthesized from OS autorepeat with a two-phase hold timeout. If controls feel
-laggy, raise your keyboard repeat rate, e.g.:
+The game detects the **kitty keyboard protocol** at startup (Ghostty, kitty,
+foot, WezTerm, alacritty, …). When it is available you get **exact control
+automatically**: real key press/release events, so a direction is held for
+precisely as long as you hold the key — no autorepeat guesswork. The debug
+overlay (Tab) shows `INPUT KITTY-PROTO` in that case.
+
+On a terminal without the protocol (`INPUT AUTOREPEAT`), there are no key-release
+events, so held-movement is synthesized from OS autorepeat with a two-phase hold
+timeout. Two knobs let you dial the feel to your keyboard:
+
+```
+scramble -hold-initial 150 -hold-repeat 150   # milliseconds (defaults shown)
+```
+
+`-hold-initial` is how long a single tap counts as "held" before autorepeat kicks
+in; `-hold-repeat` is the hold window after each autorepeat event. Lower =
+crisper stops, higher = smoother bridging of the autorepeat gap. Raising your
+keyboard repeat rate also helps:
 
 ```
 xset r rate 200 40

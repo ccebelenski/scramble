@@ -117,15 +117,16 @@ func TestHoldStringOrder(t *testing.T) {
 }
 
 func TestTicksForDefaults(t *testing.T) {
-	// The design defaults (DESIGN.md §5) convert to whole ticks at 60 Hz.
-	if got := TicksFor(term.HoldInitial, TickHz); got != 33 {
-		t.Errorf("TicksFor(HoldInitial=550ms) = %d, want 33", got)
+	// The retuned defaults (HoldInitial 550ms -> 150ms after owner QA, 2026-07-12)
+	// convert to whole ticks at 60 Hz: 150ms * 60 / 1000 = 9.
+	if got := TicksFor(term.HoldInitial, TickHz); got != 9 {
+		t.Errorf("TicksFor(HoldInitial=150ms) = %d, want 9", got)
 	}
 	if got := TicksFor(term.HoldRepeat, TickHz); got != 9 {
 		t.Errorf("TicksFor(HoldRepeat=150ms) = %d, want 9", got)
 	}
-	// Sanity: durations are what the design specifies.
-	if term.HoldInitial != 550*time.Millisecond || term.HoldRepeat != 150*time.Millisecond {
-		t.Errorf("unexpected design hold durations: %v / %v", term.HoldInitial, term.HoldRepeat)
+	// Sanity: the retuned fallback durations.
+	if term.HoldInitial != 150*time.Millisecond || term.HoldRepeat != 150*time.Millisecond {
+		t.Errorf("unexpected fallback hold durations: %v / %v", term.HoldInitial, term.HoldRepeat)
 	}
 }

@@ -25,7 +25,7 @@ type Mode int
 const (
 	ModeAttract  Mode = iota // title / score-table cycle
 	ModePlaying              // a game is running (possibly paused)
-	ModeGameOver            // out of lives: banner lingers, then back to attract
+	ModeGameOver             // out of lives: banner lingers, then back to attract
 )
 
 // String renders a Mode for logs/tests.
@@ -145,7 +145,7 @@ func (a *App) updateAttract(events []term.Event) {
 		a.redraw = true
 	}
 	for _, ev := range events {
-		if isFire(ev.Key) {
+		if isFire(ev.Key) && ev.Type == term.EventPress {
 			a.startGame()
 			return
 		}
@@ -157,7 +157,11 @@ func (a *App) updatePlaying(events []term.Event) {
 	gameEvents := a.evbuf[:0]
 	for _, ev := range events {
 		if ev.Key == term.KeyPause {
-			a.setPaused(!a.paused)
+			// Toggle on press only; repeat/release (kitty protocol) are swallowed so a
+			// held 'p' toggles once, not once per repeat.
+			if ev.Type == term.EventPress {
+				a.setPaused(!a.paused)
+			}
 			continue
 		}
 		gameEvents = append(gameEvents, ev)
@@ -183,7 +187,7 @@ func (a *App) updatePlaying(events []term.Event) {
 
 func (a *App) updateGameOver(events []term.Event) {
 	for _, ev := range events {
-		if isFire(ev.Key) { // let the player skip the banner
+		if isFire(ev.Key) && ev.Type == term.EventPress { // let the player skip the banner
 			a.enterAttract()
 			return
 		}

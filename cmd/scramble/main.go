@@ -36,11 +36,22 @@ func main() {
 	out := flag.String("o", "scramble_headless.ppm", "headless PPM output path ('-' = stdout binary, summary then goes to stderr)")
 	stage := flag.String("stage", "", "path to a single .stg stage file for isolated testing (default: the full six-section mission)")
 	scale := flag.Int("scale", 0, "downscale factor to pin: 1|2|3 (0 = auto-fit the terminal). Headless: >1 dumps the DOWNSCALED buffer as PPM")
+	holdInitial := flag.Int("hold-initial", 0, "legacy-fallback hold: ms a tap stays 'held' before the first autorepeat (0 = default 150; ignored on kitty-protocol terminals)")
+	holdRepeat := flag.Int("hold-repeat", 0, "legacy-fallback hold: ms a direction stays held after an autorepeat event (0 = default 150; ignored on kitty-protocol terminals)")
 	flag.Parse()
 
 	if *scale < 0 || *scale > term.MaxScaleFactor {
 		fmt.Fprintf(os.Stderr, "scramble: -scale must be 0 (auto) or 1..%d\n", term.MaxScaleFactor)
 		os.Exit(2)
+	}
+
+	if *holdInitial < 0 || *holdRepeat < 0 {
+		fmt.Fprintln(os.Stderr, "scramble: -hold-initial/-hold-repeat must be >= 0")
+		os.Exit(2)
+	}
+	feel := feelConfig{
+		holdInitialTicks: msToTicks(*holdInitial),
+		holdRepeatTicks:  msToTicks(*holdRepeat),
 	}
 
 	if *headless > 0 {
@@ -64,7 +75,25 @@ func main() {
 		os.Exit(exitCode)
 	}()
 
-	exitCode = run(t, *stage, *scale)
+	exitCode = run(t, *stage, *scale, feel)
+}
+
+// feelConfig carries the runtime input-feel knobs from the -hold-* flags into the
+// game. Both are in game ticks (0 => the game derives the default from
+// term.HoldInitial/HoldRepeat). They tune only the legacy autorepeat fallback; a
+// kitty-protocol terminal uses real releases and ignores them.
+type feelConfig struct {
+	holdInitialTicks int64
+	holdRepeatTicks  int64
+}
+
+// msToTicks converts a flag's milliseconds to whole game ticks (0 stays 0 = "use
+// the built-in default").
+func msToTicks(ms int) int64 {
+	if ms <= 0 {
+		return 0
+	}
+	return game.TicksFor(time.Duration(ms)*time.Millisecond, tickHz)
 }
 
 // loadArt loads the ship plus every M3 combat sprite/animation from
@@ -151,12 +180,15 @@ func loadArt() (*game.Config, error) {
 // continuous, checkpointed run (M4). A non-empty stagePath instead loads that
 // single .stg for isolated testing (the -stage flag), with no mission wrapper. If
 // neither the mission nor a stage can be located it falls back to the M2 generator.
-func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
+func newGame(sink snd.Sink, stagePath string, feel feelConfig, realReleases bool) (*game.Game, error) {
 	cfg, err := loadArt()
 	if err != nil {
 		return nil, err
 	}
 	cfg.Sink = sink
+	cfg.HoldInitialTicks = feel.holdInitialTicks
+	cfg.HoldRepeatTicks = feel.holdRepeatTicks
+	cfg.RealReleases = realReleases
 
 	if stagePath != "" {
 		st, serr := game.LoadStage(stagePath)
@@ -186,10 +218,23 @@ func newGame(sink snd.Sink, stagePath string) (*game.Game, error) {
 // high-score persistence — and returns the process exit code (DESIGN.md §8 M5).
 // The attract/play/game-over state machine lives in internal/app; this function
 // owns the terminal, the 60 Hz ticker, input draining, and the renderer.
-func run(t *term.Terminal, stagePath string, pinScale int) int {
+func run(t *term.Terminal, stagePath string, pinScale int, feel feelConfig) int {
 	reader := term.NewReader(t.In())
+
+	// Kitty keyboard-protocol detection (DESIGN.md §5): probe before starting the
+	// decode loop. On support, push kitty mode (Exit pops it on every teardown path)
+	// and give the simulation the true held-state path via real key releases.
+	kittyActive := reader.Probe(t.Out(), term.KittyProbeTimeout)
+	if kittyActive {
+		_ = t.PushKitty()
+	}
 	reader.Start()
 	defer reader.Stop()
+
+	inputMode := "AUTOREPEAT"
+	if kittyActive {
+		inputMode = "KITTY-PROTO"
+	}
 
 	sink := snd.NewStub(soundRingLen)
 	defer sink.Close()
@@ -202,7 +247,7 @@ func run(t *term.Terminal, stagePath string, pinScale int) int {
 		return 1
 	}
 	cfg.Sink = sink
-	if _, gerr := newGame(sink, stagePath); gerr != nil {
+	if _, gerr := newGame(sink, stagePath, feel, kittyActive); gerr != nil {
 		fmt.Fprintln(os.Stderr, "scramble:", gerr)
 		return 1
 	}
@@ -217,7 +262,7 @@ func run(t *term.Terminal, stagePath string, pinScale int) int {
 	startHigh := hs.Load(hsPath)
 
 	a := app.New(app.Config{
-		NewGame:   func() app.Session { g, _ := newGame(sink, stagePath); return g },
+		NewGame:   func() app.Session { g, _ := newGame(sink, stagePath, feel, kittyActive); return g },
 		Art:       art,
 		HighScore: startHigh,
 		Sink:      sink,
@@ -225,14 +270,15 @@ func run(t *term.Terminal, stagePath string, pinScale int) int {
 	})
 
 	st := &loop{
-		out:      t.Out(),
-		sink:     sink,
-		app:      a,
-		renderer: term.NewRenderer(),
-		work:     gfx.NewFrame(),
-		lastTick: time.Now(),
-		debug:    false,
-		pinned:   pinScale,
+		out:       t.Out(),
+		sink:      sink,
+		app:       a,
+		renderer:  term.NewRenderer(),
+		work:      gfx.NewFrame(),
+		lastTick:  time.Now(),
+		debug:     false,
+		pinned:    pinScale,
+		inputMode: inputMode,
 	}
 	st.selectScale(t) // pick the initial auto/pinned scale before the first frame
 
@@ -253,10 +299,15 @@ func run(t *term.Terminal, stagePath string, pinScale int) int {
 				case ev := <-reader.Events():
 					switch ev.Key {
 					case term.KeyQuit:
-						quit = true
+						// Act on press only; kitty repeat/release for 'q' are swallowed.
+						if ev.Type == term.EventPress {
+							quit = true
+						}
 					case term.KeyToggleDebug:
-						st.debug = !st.debug
-						st.renderer.Invalidate()
+						if ev.Type == term.EventPress {
+							st.debug = !st.debug
+							st.renderer.Invalidate()
+						}
 					default:
 						events = append(events, ev)
 					}
@@ -290,17 +341,18 @@ type loop struct {
 	sink     *snd.Stub
 	app      *app.App
 	renderer *term.Renderer
-	work     *gfx.Frame       // native 224x256 framebuffer; everything draws here
-	down     *gfx.Downscaler  // nil at 1:1; set to a reused downscaler at 2:1/3:1
+	work     *gfx.Frame      // native 224x256 framebuffer; everything draws here
+	down     *gfx.Downscaler // nil at 1:1; set to a reused downscaler at 2:1/3:1
 
 	pinned      int  // 0 = auto-fit; 1|2|3 = pinned by -scale
 	factor      int  // current active downscale factor (0 = not yet selected)
 	displayable bool // false = terminal too small for the (auto floor / pinned) scale
 
-	debug    bool
-	lastTick time.Time
-	fps      float64
-	frameNs  int64
+	debug     bool
+	inputMode string // "KITTY-PROTO" or "AUTOREPEAT" — shown in the debug overlay
+	lastTick  time.Time
+	fps       float64
+	frameNs   int64
 }
 
 // selectScale re-measures the terminal and (re)configures the renderer + downscaler
@@ -390,7 +442,7 @@ func (l *loop) drawOverlay() {
 	if l.app.Paused() {
 		pauseTag = " PAUSED"
 	}
-	gfx.DrawText(f, 4, y, fmt.Sprintf("FPS %5.1f MS %5.2f%s", l.fps, float64(l.frameNs)/1e6, pauseTag), gfx.LavenderWhite)
+	gfx.DrawText(f, 4, y, fmt.Sprintf("FPS %5.1f MS %5.2f INPUT %s%s", l.fps, float64(l.frameNs)/1e6, l.inputMode, pauseTag), gfx.LavenderWhite)
 	y += gfx.FontH + 2
 	gfx.DrawText(f, 4, y, "WASD/ARROWS MOVE  Z X FIRE  P PAUSE  TAB DEBUG  Q QUIT", gfx.Cyan)
 
@@ -424,7 +476,9 @@ func formatRing(cmds []snd.Command) string {
 // will show at 2:1/3:1 (DESIGN.md §4.1).
 func runHeadless(n int, script, out, stagePath string, scale int) int {
 	sink := snd.NewStub(soundRingLen)
-	g, err := newGame(sink, stagePath)
+	// Headless runs the legacy path (no terminal to probe); scripted input is
+	// press-only, so the two-phase timeout governs held-state as before.
+	g, err := newGame(sink, stagePath, feelConfig{}, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "scramble -headless:", err)
 		return 1

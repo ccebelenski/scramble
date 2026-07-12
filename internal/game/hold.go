@@ -45,9 +45,22 @@ func (d Dir) String() string {
 // and Tick(now) once per game tick; it never reads a real clock. This makes it
 // exhaustively table-testable (hold_test.go) — the feel-critical code of the whole
 // game (DESIGN.md §5, risk #1).
+//
+// TRUE HELD-STATE PATH (kitty keyboard protocol): when the terminal reports real
+// key releases, RealReleases is set. Press then simply latches the direction on,
+// Release clears it instantly, and Tick performs NO timeout expiry — held == pressed
+// and not yet released, with no synthesis and no 550/150ms tail. The two-phase
+// timeout above is the FALLBACK for legacy terminals only. The same update path
+// (Press/Release/Tick/Held) serves both modes; RealReleases just switches off the
+// expiry, so there is one machine, not two.
 type HoldMachine struct {
 	InitialTicks int64
 	RepeatTicks  int64
+
+	// RealReleases, when true, means the input source delivers key-release events
+	// (kitty protocol). Held-state is then driven by Press/Release directly and Tick
+	// never expires a direction. Set from game.Config.RealReleases.
+	RealReleases bool
 
 	dirs [numDirs]dirHold
 }
@@ -87,11 +100,27 @@ func (m *HoldMachine) Press(d Dir, now int64) {
 	h.last = now
 }
 
+// Release clears a direction immediately. It is driven by real terminal key-release
+// events (kitty protocol); on a legacy terminal it is never called and expiry via
+// Tick governs release instead.
+func (m *HoldMachine) Release(d Dir) {
+	if d < 0 || d >= numDirs {
+		return
+	}
+	m.dirs[d] = dirHold{}
+}
+
 // Tick advances the clock to now and expires any direction whose window has
 // elapsed with no fresh event. Call exactly once per game tick, AFTER feeding that
 // tick's Press events. A direction is held for exactly its window length: it stays
 // held on ticks last .. last+window-1 and releases at last+window.
+//
+// When RealReleases is set (kitty protocol) there is no timeout expiry: a pressed
+// direction stays held until an explicit Release clears it.
 func (m *HoldMachine) Tick(now int64) {
+	if m.RealReleases {
+		return
+	}
 	for i := range m.dirs {
 		h := &m.dirs[i]
 		if !h.active {
